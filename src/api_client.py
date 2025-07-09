@@ -1,0 +1,65 @@
+import os
+import requests
+import time
+import hashlib
+import json
+from typing import List, Dict, Any
+from dotenv import load_dotenv
+load_dotenv()
+
+API_URL = os.getenv('API_URL')
+APPID = os.getenv('APPID')
+SECRET_KEY = os.getenv('SECRET_KEY')
+
+RETRY_COUNT = 3
+RETRY_DELAY = 5
+PAGE_SIZE = 10
+
+def gen_sha256(data: str) -> str:
+    return hashlib.sha256(data.encode('utf-8')).hexdigest()
+
+def gen_sign(sha256: str, secret_key: str) -> str:
+    to_sign = sha256 + secret_key
+    return hashlib.md5(to_sign.encode('utf-8')).hexdigest()
+
+def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
+    all_orders = []
+    scroll_id = None
+    while True:
+        payload = {
+            "beginTime": begin_time,
+            "endTime": end_time,
+            "pageSize": PAGE_SIZE
+        }
+        if scroll_id:
+            payload["scrollId"] = scroll_id
+        data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+        sha256 = gen_sha256(data_str)
+        sign = gen_sign(sha256, SECRET_KEY)
+        headers = {
+            'APPID': APPID,
+            'sha256': sha256,
+            'sign': sign,
+            'Content-Type': 'application/json'
+        }
+        for attempt in range(RETRY_COUNT):
+            try:
+                resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+                print("请求头:", headers)
+                print("请求体:", data_str)
+                print("响应内容:", resp.text)
+                resp.raise_for_status()
+                data = resp.json().get('data', {})
+                orders = data.get('orders', [])
+                all_orders.extend(orders)
+                scroll_id = data.get('scrollId')
+                break
+            except Exception as e:
+                print(f"API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+                time.sleep(RETRY_DELAY)
+        else:
+            print("API连续重试失败，终止本次拉取。")
+            break
+        if not scroll_id or not orders:
+            break
+    return all_orders
