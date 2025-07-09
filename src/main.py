@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 import os
 
 
-
 def job():
     logging.info("开始获取订单数据...")
     now = datetime.now()
