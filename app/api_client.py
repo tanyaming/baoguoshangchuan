@@ -7,7 +7,7 @@ from typing import List, Dict, Any
 from dotenv import load_dotenv
 load_dotenv()
 
-API_URL = os.getenv('API_URL')
+API_BASE_URL = os.getenv('API_BASE_URL')
 APPID = os.getenv('APPID')
 SECRET_KEY = os.getenv('SECRET_KEY')
 
@@ -22,7 +22,9 @@ def gen_sign(sha256: str, secret_key: str) -> str:
     to_sign = sha256 + secret_key
     return hashlib.md5(to_sign.encode('utf-8')).hexdigest()
 
+# 查询订单
 def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
+    API_URL = f"{API_BASE_URL}/vendor/orders/query"
     all_orders = []
     scroll_id = None
     while True:
