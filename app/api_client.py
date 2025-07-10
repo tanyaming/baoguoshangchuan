@@ -27,6 +27,9 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
     API_URL = f"{API_BASE_URL}/vendor/orders/query"
     all_orders = []
     scroll_id = None
+    print("++++appID:",APPID)
+    print("+++++++secret_key:",SECRET_KEY)
+
     while True:
         payload = {
             "beginTime": begin_time,
@@ -49,7 +52,7 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
                 resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
                 print("请求头:", headers)
                 print("请求体:", data_str)
-                print("响应内容:", resp.text)
+                # print("响应内容:", resp.text)
                 resp.raise_for_status()
                 data = resp.json().get('data', {})
                 orders = data.get('orders', [])
