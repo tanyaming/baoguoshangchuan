@@ -1,8 +1,8 @@
 import time
 import schedule
 from api_client import fetch_orders
-from storage import save_orders
-from utils import setup_logging
+from storage import save_orders_to_db
+from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
 from datetime import datetime, timedelta
 import os
@@ -12,22 +12,25 @@ import re
 def job():
     logging.info("开始获取订单数据...")
     now = datetime.now()
-    begin_time = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    end_time = now
-    step = timedelta(minutes=5)
-    t1 = begin_time
-    total_orders = 0
-    while t1 < end_time:
-        t2 = min(t1 + step, end_time)
-        logging.info(f"拉取时间段: {t1.strftime('%Y-%m-%d %H:%M:%S')} ~ {t2.strftime('%Y-%m-%d %H:%M:%S')}")
-        orders = fetch_orders(t1.strftime('%Y-%m-%d %H:%M:%S'), t2.strftime('%Y-%m-%d %H:%M:%S'))
-        logging.info(f"本次拉取订单数: {len(orders)}")
-        if orders:
-            save_orders(orders)
-            logging.info(f"已保存 {len(orders)} 条订单。")
-            total_orders += len(orders)
-        t1 = t2
-    logging.info(f"本次同步任务完成，总计保存订单数: {total_orders}")
+    # 判断是否为每日23:01的强制执行
+    if now.strftime('%H:%M') == '23:01':
+        end_time = now.replace(second=0, microsecond=0)
+        begin_time = end_time - timedelta(minutes=5)
+        logging.info("当前为每日23:01分强制执行任务。")
+    else:
+        # 优化：用上次拉取的结束时间作为本次的开始时间
+        begin_time = get_last_fetch_time()
+        end_time = now
+    logging.info(f"拉取时间段: {begin_time.strftime('%Y-%m-%d %H:%M:%S')} ~ {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'))
+    logging.info(f"本次拉取订单数: {len(orders)}")
+    if orders:
+        save_orders(orders)
+        logging.info(f"已保存 {len(orders)} 条订单。")
+    logging.info(f"本次同步任务完成，总计保存订单数: {len(orders)}")
+    # 只要不是23:01的强制任务，都更新拉取时间
+    if now.strftime('%H:%M') != '23:01':
+        set_last_fetch_time(end_time)
 
 def clean_text(text):
     if not isinstance(text, str):
@@ -41,12 +44,12 @@ def clean_order(order):
 def save_orders(orders):
     cleaned_orders = [clean_order(order) for order in orders]
     # ...后续保存逻辑...
-    pass # Placeholder for actual saving logic
+    save_orders_to_db(cleaned_orders)
 
 def main():
     setup_logging()
     job()  # 立即执行一次，方便调试
-    schedule.every(10).minutes.do(job)
+    schedule.every(5).minutes.do(job)
     schedule.every().day.at("23:01").do(job)
     logging.info("订单同步服务启动。")
     while True:

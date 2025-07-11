@@ -2,9 +2,25 @@ from db import get_db_connection, close_db_connection
 from models import create_orders_table
 from typing import List, Dict
 import logging
+import re
 
-def save_orders(orders: List[Dict]):
+def clean_text(text):
+    if not isinstance(text, str):
+        return text
+    # 过滤掉所有非法的 surrogate 字符
+    return re.sub(r'[\ud800-\udfff]', '', text)
+
+def clean_order(order):
+    cleaned = {k: clean_text(v) if isinstance(v, str) else v for k, v in order.items()}
+    # 记录清洗前后差异（如有）
+    for k in order:
+        if isinstance(order[k], str) and order[k] != cleaned[k]:
+            logging.info(f"字段 {k} 清洗前: {order[k]} | 清洗后: {cleaned[k]}")
+    return cleaned
+
+def save_orders_to_db(orders: List[Dict]):
     if not orders:
+        logging.info("无订单需要保存。")
         return
     conn = get_db_connection()
     if not conn:
@@ -13,7 +29,9 @@ def save_orders(orders: List[Dict]):
     try:
         cursor = conn.cursor()
         create_orders_table(cursor)
+        saved_count = 0
         for order in orders:
+            cleaned_order = clean_order(order)
             try:
                 cursor.execute(
                     """
@@ -31,11 +49,14 @@ def save_orders(orders: List[Dict]):
                         %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s
                     )
                     """,
-                    order
+                    cleaned_order
                 )
+                saved_count += 1
+                logging.info(f"订单 {cleaned_order.get('orderId')} 保存成功。")
             except Exception as e:
-                logging.error(f"保存订单失败: {order.get('orderId')}，原因: {e}")
+                logging.error(f"保存订单失败: {cleaned_order.get('orderId')}，原因: {e}")
         conn.commit()
+        logging.info(f"本次共保存订单数: {saved_count}")
     except Exception as e:
         logging.error(f"批量保存订单失败: {e}")
     finally:
