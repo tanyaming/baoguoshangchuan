@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 import os
 import re
 
-
 def job():
     logging.info("开始获取订单数据...")
     now = datetime.now()
@@ -25,7 +24,35 @@ def job():
     orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'))
     logging.info(f"本次拉取订单数: {len(orders)}")
     if orders:
-        save_orders(orders)
+
+        createDict = {}
+        for order in orders:
+            if order['orderId'] not in createDict:
+                createDict[order['orderId']] = []
+            createDict[order['orderId']].append(order['subOrderId'])
+            
+        # 生成合单分组，每组生成唯一 groupId
+        create_groups = []
+        now_str = now.strftime('%y%m%d%H%M')
+        for idx, (order_id, sub_order_ids) in enumerate(createDict.items(), 1):
+            group_id = f"{now_str}{idx:04d}"
+            group = {
+                "groupId": group_id,
+                "orders": [{"subOrderId": sid} for sid in sub_order_ids]
+            }
+            create_groups.append(group)
+
+        print(create_groups)
+        print("++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
+        # 分批，每批最多20个group
+        BATCH_SIZE = 20
+        total_groups = len(create_groups)
+        for i in range(0, total_groups, BATCH_SIZE):
+            batch = create_groups[i:i+BATCH_SIZE]
+            print(f"正在处理第 {i//BATCH_SIZE+1} 批，共 {len(batch)} 个group")
+            #create_package(batch)
+          
+        # save_orders(orders)
         logging.info(f"已保存 {len(orders)} 条订单。")
     logging.info(f"本次同步任务完成，总计保存订单数: {len(orders)}")
     # 只要不是23:01的强制任务，都更新拉取时间
@@ -43,7 +70,7 @@ def clean_order(order):
 
 def save_orders(orders):
     cleaned_orders = [clean_order(order) for order in orders]
-    # ...后续保存逻辑...
+    
     save_orders_to_db(cleaned_orders)
 
 def main():
