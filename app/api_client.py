@@ -3,7 +3,7 @@ import requests
 import time
 import hashlib
 import json
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -68,3 +68,124 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
         if not scroll_id or not orders:
             break
     return all_orders
+
+def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    创建包裹单
+    groups: [{groupId: str, orders: [{subOrderId: str}]}]
+    """
+    API_URL = f"{API_BASE_URL}/vendor/package/create"
+    payload = {"groups": groups}
+    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    sha256 = gen_sha256(data_str)
+    sign = gen_sign(sha256, SECRET_KEY)
+    headers = {
+        'APPID': APPID,
+        'sha256': sha256,
+        'sign': sign,
+        'Content-Type': 'application/json'
+    }
+    for attempt in range(RETRY_COUNT):
+        try:
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            print("[create_package] 请求头:", headers)
+            print("[create_package] 请求体:", data_str)
+            print("[create_package] 响应:", resp.text)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            print(f"[create_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            time.sleep(RETRY_DELAY)
+    return {"success": False, "message": "API连续重试失败"}
+
+def ship_package(package_ids: List[str]) -> Dict[str, Any]:
+    """
+    包裹单发货
+    package_ids: [包裹单号]
+    """
+    API_URL = f"{API_BASE_URL}/vendor/package/shipping"
+    payload = {"packageIds": package_ids}
+    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    sha256 = gen_sha256(data_str)
+    sign = gen_sign(sha256, SECRET_KEY)
+    headers = {
+        'APPID': APPID,
+        'sha256': sha256,
+        'sign': sign,
+        'Content-Type': 'application/json'
+    }
+    for attempt in range(RETRY_COUNT):
+        try:
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            print("[ship_package] 请求头:", headers)
+            print("[ship_package] 请求体:", data_str)
+            print("[ship_package] 响应:", resp.text)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            print(f"[ship_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            time.sleep(RETRY_DELAY)
+    return {"success": False, "message": "API连续重试失败"}
+
+def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """
+    查询包裹单
+    package_ids: [包裹单号]，sub_order_ids: [销售子单号]
+    两者至少传一个
+    """
+    API_URL = f"{API_BASE_URL}/vendor/package/query"
+    payload = {}
+    if package_ids:
+        payload["packageIds"] = package_ids
+    if sub_order_ids:
+        payload["subOrderIds"] = sub_order_ids
+    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    sha256 = gen_sha256(data_str)
+    sign = gen_sign(sha256, SECRET_KEY)
+    headers = {
+        'APPID': APPID,
+        'sha256': sha256,
+        'sign': sign,
+        'Content-Type': 'application/json'
+    }
+    for attempt in range(RETRY_COUNT):
+        try:
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            print("[query_package] 请求头:", headers)
+            print("[query_package] 请求体:", data_str)
+            print("[query_package] 响应:", resp.text)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            print(f"[query_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            time.sleep(RETRY_DELAY)
+    return {"success": False, "message": "API连续重试失败"}
+
+def print_waybill(package_ids: List[str]) -> Dict[str, Any]:
+    """
+    打印面单
+    package_ids: [包裹单号]
+    """
+    API_URL = f"{API_BASE_URL}/vendor/package/printWaybill"
+    payload = {"packageIds": package_ids}
+    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    sha256 = gen_sha256(data_str)
+    sign = gen_sign(sha256, SECRET_KEY)
+    headers = {
+        'APPID': APPID,
+        'sha256': sha256,
+        'sign': sign,
+        'Content-Type': 'application/json'
+    }
+    for attempt in range(RETRY_COUNT):
+        try:
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            print("[print_waybill] 请求头:", headers)
+            print("[print_waybill] 请求体:", data_str)
+            print("[print_waybill] 响应:", resp.text)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            print(f"[print_waybill] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            time.sleep(RETRY_DELAY)
+    return {"success": False, "message": "API连续重试失败"}
