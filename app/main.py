@@ -6,6 +6,7 @@ from utils import setup_logging
 import logging
 from datetime import datetime, timedelta
 import os
+import re
 
 
 def job():
@@ -13,7 +14,7 @@ def job():
     now = datetime.now()
     begin_time = now.replace(hour=0, minute=0, second=0, microsecond=0)
     end_time = now
-    step = timedelta(hours=2)
+    step = timedelta(minutes=5)
     t1 = begin_time
     total_orders = 0
     while t1 < end_time:
@@ -27,6 +28,20 @@ def job():
             total_orders += len(orders)
         t1 = t2
     logging.info(f"本次同步任务完成，总计保存订单数: {total_orders}")
+
+def clean_text(text):
+    if not isinstance(text, str):
+        return text
+    # 过滤掉所有非法的 surrogate 字符
+    return text.encode('utf-8', 'surrogatepass').decode('utf-8', 'ignore')
+
+def clean_order(order):
+    return {k: clean_text(v) if isinstance(v, str) else v for k, v in order.items()}
+
+def save_orders(orders):
+    cleaned_orders = [clean_order(order) for order in orders]
+    # ...后续保存逻辑...
+    pass # Placeholder for actual saving logic
 
 def main():
     setup_logging()
