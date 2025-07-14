@@ -7,6 +7,24 @@ import logging
 from datetime import datetime, timedelta
 import os
 import re
+from flask import Flask, request, jsonify
+import threading
+
+app = Flask(__name__)
+
+# 路由注册区
+@app.route('/webhook', methods=['GET', 'POST'])
+def handle_webhook():
+    data = request.json  # 获取POST请求中的JSON数据
+    if not data:
+        return jsonify({"status": "error", "message": "No data provided"}), 400
+    # 处理数据，例如保存到数据库
+    print(f"Received data: {data}")
+    # 返回成功响应（简道云需要接收成功状态码）
+    return jsonify({"status": "success", "message": "Data received"}), 200
+
+
+# 业务逻辑函数
 
 def job():
     logging.info("开始获取订单数据...")
@@ -33,15 +51,13 @@ def job():
 
     # 合单分组创建
     if orders:
-
         createDict = {}
         for order in orders:
             group_tag = order.get('groupTag', '')  # 获取合单标识
             if group_tag not in createDict:
                 createDict[group_tag] = []
             createDict[group_tag].append(order['subOrderId'])
-            
-        # 生成合单分组，每组生成唯一 groupId
+        #生成合单分组，每组生成唯一 groupId
         create_groups = []
         now_str = now.strftime('%y%m%d%H%M')
         for idx, (group_tag, sub_order_ids) in enumerate(createDict.items(), 1):
@@ -51,7 +67,6 @@ def job():
                 "orders": [{"subOrderId": sid} for sid in sub_order_ids]
             }
             create_groups.append(group)
-
         print(create_groups)
         print("开始 创建合单分组")
         # 分批，每批最多20个group
@@ -60,12 +75,9 @@ def job():
         for i in range(0, total_groups, BATCH_SIZE):
             batch = create_groups[i:i+BATCH_SIZE]
             print(f"正在处理第 {i//BATCH_SIZE+1} 批，共 {len(batch)} 个group")
-            create_package_result = create_package(batch)
-            print(create_package_result)
-            print("合单分组创建成功")
-        
-        
-    
+            # create_package_result = create_package(batch)
+            # print(create_package_result)
+        print("合单分组创建完成")
 
 def clean_text(text):
     if not isinstance(text, str):
@@ -78,7 +90,6 @@ def clean_order(order):
 
 def save_orders(orders):
     cleaned_orders = [clean_order(order) for order in orders]
-    
     save_orders_to_db(cleaned_orders)
 
 def main():
@@ -91,5 +102,16 @@ def main():
         schedule.run_pending()
         time.sleep(1)
 
+def start_flask():
+    app.run(host="0.0.0.0", port=55559, debug=False, use_reloader=False)
+
 if __name__ == "__main__":
-    main()
+    # 启动 Flask 服务线程
+    flask_thread = threading.Thread(target=start_flask)
+    flask_thread.daemon = True
+    flask_thread.start()
+
+    while True:
+          time.sleep(1)
+    # 启动定时任务主循环
+    # main()

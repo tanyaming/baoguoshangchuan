@@ -69,6 +69,7 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
             break
     return all_orders
 
+# 创建包裹单
 def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
     创建包裹单
@@ -87,17 +88,18 @@ def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
     for attempt in range(RETRY_COUNT):
         try:
-            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            print("[create_package] 请求头:", headers)
-            print("[create_package] 请求体:", data_str)
-            print("[create_package] 响应:", resp.text)
-            resp.raise_for_status()
-            return resp.json()
+            # resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            # print("[create_package] 请求头:", headers)
+            # print("[create_package] 请求体:", data_str)
+            # print("[create_package] 响应:", resp.text)
+            # resp.raise_for_status()
+            # return resp.json()
         except Exception as e:
             print(f"[create_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
             time.sleep(RETRY_DELAY)
     return {"success": False, "message": "API连续重试失败"}
 
+# 包裹单发货
 def ship_package(package_ids: List[str]) -> Dict[str, Any]:
     """
     包裹单发货
@@ -127,6 +129,7 @@ def ship_package(package_ids: List[str]) -> Dict[str, Any]:
             time.sleep(RETRY_DELAY)
     return {"success": False, "message": "API连续重试失败"}
 
+# 查询包裹单
 def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """
     查询包裹单
@@ -161,6 +164,7 @@ def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Option
             time.sleep(RETRY_DELAY)
     return {"success": False, "message": "API连续重试失败"}
 
+# 打印面单
 def print_waybill(package_ids: List[str]) -> Dict[str, Any]:
     """
     打印面单

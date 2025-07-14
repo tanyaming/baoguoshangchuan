@@ -1,0 +1,346 @@
+查询全量订单 
+接口名称 /vendor/orders/query 
+接口描述 查询已支付销售订单，指定时间段内的全量销售订单 
+调用方式 post 
+请求参数 参数名 数 据 类
+型 
+是否必填 说明 
+beginTime string 是 订单变更开始时间，开始时间
+必须早于结束时间 
+例：2024-06-15 08:00:00 
+endTime string 是 订单变更结束时间 
+例：2024-06-15 08:00:00 
+scrollId string 否 游标分页，首页不传，第二页8 
+ 
+开始需要传上一页返回的
+scrollId 
+ pageSize int 否 每页拉取条数，默认 10 
+最大 10 
+请求示例 { 
+ "beginTime": "2024-06-21 00:00:00", 
+ "endTime": "2024-06-22 00:00:00", 
+ "pageSize": 1 
+} 
+ 
+ 
+响应参数 data Object 
+ - scrollId String 下一页拉取标识，返回空则代
+表无下一页了 
+ - orders Object[
+] 
+ 销售订单子单列表 
+ -- vendorCode String 供应商编码 
+ -- vendorName String 供应商名称 
+ -- orderId String 销售订单主单编号 
+ -- subOrderId String 销售订单子单编号 
+ -- orderDate String 下单时间 
+例：2024-06-15 08:00:00 
+ -- skuSn String 商品编码 
+ -- itemNo String 商家自有编码（货号型号） 
+ -- productName String 商品名称 
+ -- receiver String 消费者昵称（收货人姓名）已
+脱敏 
+ -- phone String 联系电话（收货人电话） 
+已脱敏 
+ -- storeNo String 门店编码 
+ -- storeName String 门店名称 9 
+ 
+ -- skuContent String 销售规格 
+ -- isRxDrug boolean 是否为处方药 
+true:是处方药 
+false:不是处方药 
+ -- qty int 商品订单数量（单位：份） 
+ -- billOfLading int 提货单号 
+ -- deliveryTime String 提货时间 
+例：2024-06-15 16:00:00 
+ -- totalSubOrderAmt long 销售总金额（单位: 分） 
+ -- price long 单价（单位: 分） 
+ -- storeAmt long 每份门提（单位: 分） 
+门店提成+门店服务费+门店
+等级提成 
+ -- platformAmt long 每份平台服务费（单位: 分） 
+ -- settlementAmt long 每份供应商货款（单位: 分） 
+ -- totalStoreAmt long 总门提（单位: 分） 
+ -- totalPlatformAmt long 总平台服务费（单位: 分） 
+ -- totalSettlementAmt long 总供应商货款（单位: 分） 
+ -- ticketBearerAmt long 应承担营销费（单位：分） 
+ -- parkId string 园区 id 
+ -- parkName string 园区名称 
+ -- warehouseId string 仓库 Id 
+ -- warehouseName string 仓库名称 
+ -- status int 订单状态 
+0: 待发货 
+4: 已发货 
+12: 已取消 
+ -- statusDesc string 订单状态描述 
+ -- packageType string 包裹类型 
+DRUG: 药品包裹 
+ROUTINE：常规包裹 10 
+ 
+ -- packageTypeDesc string 包裹类型描述 
+ -- groupTag string 合单标识 
+该值相同则代表这组订单可
+合单 
+ -- accountDate string 会计日期 
+例：2024-06-15 
+ -- salesUnitsQty int 销售包装数 
+即商品提报时的销售单位数 
+例：1 份=5 盒 
+ -- firstCategoryId int 一级分类 Id 
+ -- firstCategoryName string 一级分类名称 
+返回示例 { 
+ "success": true, 
+ "data": { 
+ "scrollId": "11966", 
+ "orders": [ 
+ { 
+ "vendorCode": "778899", 
+ "vendorName": "供应商 778899-很长很长很长", 
+ "orderId": "250514001101016401806179", 
+ "subOrderId": "25051400210101640002085980", 
+ "orderDate": "2025-05-14 15:31:38", 
+ "skuSn": "000657910", 
+ "itemNo": "zdbhh003", 
+ "productName": "zdb 非处方药 3", 
+ "receiver": "小**", 
+ "phone": "153****0614", 
+ "storeNo": "20202241", 
+ "storeName": "花花的湘北门店", 
+ "skuContent": "1 小包/份", 
+ "isRxDrug": false, 
+ "qty": 1, 11 
+ 
+ "billOfLading": 3, 
+ "deliveryTime": "2025-05-16 16:00:00", 
+ "totalSubOrderAmt": 130, 
+ "price": 130, 
+ "storeAmt": 13, 
+ "platformAmt": 17, 
+ "settlementAmt": 100, 
+ "totalStoreAmt": 13, 
+ "totalPlatformAmt": 17, 
+ "totalSettlementAmt": 100, 
+ "ticketBearerAmt": 0, 
+ "parkId": "489", 
+ "parkName": "逆向售后园区", 
+ "warehouseId": "10178", 
+ "warehouseName": "售后 ZX 类型仓 A", 
+ "status": 0, 
+ "statusDesc": "待发货", 
+ "packageType": "DRUG", 
+ "packageTypeDesc": "药品包裹", 
+ "groupTag": "2c9a93e0daa9f4580d02c9320af907ed", 
+ "accountDate": "2025-05-15", 
+ "salesUnitsQty": 1, 
+ "firstCategoryId": 3824, 
+ "firstCategoryName": "非处方药" 
+ } 
+ ] 
+ }, 
+ "rspCode": "success", 
+ "rspDesc": "操作成功" 
+}
+
+创建包裹单 
+接口名称 /vendor/package/create 
+接口描述 创建包裹单，根据订单的合单标识，合单标识相同则表示这组订单可以合单 
+调用方式 post 
+请求参数 参数名 数据类型 是否必填 说明 
+groups Object[] 是 合单集合，最多传 20 个 
+- groupId String 是 合单号，唯一 
+规则[日期时分 yyMMddHHmm][ 4 位序
+列号] 
+示例：24062014155366 
+- orders Object[] 是 销售订单集合 
+- - subOrderId String 是 销售子单号 
+请求示例 
+ { 
+ "groups": [ 
+ { 
+ "groupId": "24062115471234", 
+ "orders": [ 
+ { 
+ "subOrderId": "24062100210103160001584661" 
+ } 
+ ] 
+ } 
+ ] 
+} 
+返回参数 data Object[] 是 返回参数集合 
+- groupId String 是 合单号 
+- packageId String 是 包裹单号 
+- code String 是 成功：1001，其他失败 
+- message String 是 消息 
+返回示例 
+ { 
+ "success": true, 
+ "data": [ 18 
+ 
+ { 
+ "groupId": "24062115471234", 
+ "packageId": "990628008002", 
+ "code": "1001", 
+ "message": "操作成功" 
+ } 
+ ], 
+ "rspCode": "success", 
+ "rspDesc": "操作成功" 
+} 
+
+19 
+ 
+3.7 包裹单发货 
+接 口 名
+称 
+/vendor/package/shipping 
+接 口 描
+述 
+包裹单发货 
+调 用 方
+式 
+post 
+请 求 参
+数 
+参数名 数据类型 是 否 必
+填 
+说明 
+packageIds String[] 是 包裹单号，最多传 20 个 
+请求示例 
+ { 
+ "packageIds": ["20240620100000011234565"] 
+} 
+返 回 参
+数 
+ 
+data Object[] 是 返回参数集合 
+- packageId String 是 包裹单号 
+- code String 是 成功：1001，其他失败 
+- message String 是 消息 
+返回示例 
+ { 
+ "success": true, 
+ "data": [ 
+ { 
+ "packageId": "990628008002", 
+ "success": true, 
+ "message": "操作成功" 
+ } 
+ ], 
+ "rspCode": "success", 
+ "rspDesc": "操作成功" 
+} 
+3.8 查询包裹单 
+接口名称 /vendor/package/query 
+接口描述 查询包裹单，包裹单号/销售子单号任选其一传入 20 
+调用方式 post 
+请求参数 参数名 数据类型 是
+否
+必
+填 
+说明 
+packageIds String [] 否 包裹单号，最多传 20 个 
+subOrderIds String [] 否 销售子单号 
+请求示例 
+{ 
+ "packageIds": [ 
+ "20240620100000011234565" 
+ ], 
+ "subOrderIds": [ 
+ "20240620123456788975454" 
+ ] 
+} 
+返回参数 data Object[] 是 返回参数集合 
+- packageId String 是 包裹单号 
+- groupId String 是 合单号 
+- deliveryTime String 是 提货日期 
+- parkId String 是 园区 id 
+- parkName String 是 园区名称 
+- warehouseId 是 仓库 id 
+- warehouseName String 是 仓库名称 
+- stationCode String 是 网格站编码 
+- storeNo String 是 提货门店编码 
+- storeName String 是 提货门店名称 
+- preAssembleCode String 是 待装区编码 
+- packageType string 是 包裹类型 
+DRUG: 药品包裹 21 
+ 
+ROUTINE：常规包裹 
+- packageTypeDesc string 是 包裹类型描述 
+- orders object[] 是 销售单集合 
+-- subOrderId String 是 销售子单 Id 
+-- billOfLading String 是 提货码 
+-- status Integer 是 状态，0-待发货，4-已发货，12-
+已取消 
+-- statusDesc String 是 状态说明 
+-- routeJobStatus String 履约状态 
+WAIT_VENDOR_SEND: 待发货 
+VENDOR_SEND: 已发货 
+WAREHOUSE_PICK_END: 仓库已分拣 
+STATION_PICK_END: 站已分拣 
+START_DELIVERY: 已配送 
+DELIVERY_FINISH: 已签收 
+-- routeJobStatusDesc String 履约状态描述 
+返回示例 
+ { 
+ "success": true, 
+ "data": [ 
+ { 
+ "packageId": "ME250227034029", 
+ "groupId": "a56c3461e1a59278a14211ec6441789d", 
+ "deliveryTime": "2025-02-27", 
+ "parkId": "489", 
+ "parkName": "逆向售后园区", 
+ "warehouseId": "10178", 
+ "warehouseName": "售后 ZX 类型仓 A", 
+ "stationCode": "湘 A191", 
+ "storeNo": "20202241", 
+ "storeName": "花花的湘北门店", 
+ "preAssembleCode": "105", 22 
+ 
+ "packageType": "ROUTINE", 
+ "packageTypeDesc": "常规包裹", 
+ "routeJobStatus": "WAIT_VENDOR_SEND", 
+ "routeJobStatusDesc": "待发货", 
+ "orders": [ 
+ { 
+ "subOrderId": "25022600210109950002065783", 
+ "billOfLading": "21", 
+ "status": 0, 
+ "statusDesc": "待发货" 
+ }, 
+ { 
+ "subOrderId": "25022600210109950002065782", 
+ "billOfLading": "21", 
+ "status": 0, 
+ "statusDesc": "待发货" 
+ } 
+ ] 
+ } 
+ ], 
+ "rspCode": "success", 
+ "rspDesc": "操作成功" 
+} 
+ 
+ 打印面单 
+接口名称 /vendor/package/printWaybill 
+接口描述 打印面单 
+调用方式 post 
+请求参数 参数名 数据类型 是 否
+必填 
+说明 
+packageIds String[] 是 包裹单号集合, 最多 500 个 
+请求示例 { 
+ "packageIds": [ 
+ "ME240910051080" 
+ ] 
+} 
+返回参数 data String 是 文件地址 
+返回示例 { 
+ "success": true, 
+ "data": "https://delivery-manager-system-dev.oss-cnshenzhen.aliyuncs.com/printPDF/76880000020005/1726110344649/运单打印-2024-
+09-12
+ 11:05:44.pdf", 
+ "rspCode": "success", 25 
+ 
+ "rspDesc": "操作成功" 
+}
