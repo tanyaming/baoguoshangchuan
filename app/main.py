@@ -23,18 +23,28 @@ def job():
     logging.info(f"拉取时间段: {begin_time.strftime('%Y-%m-%d %H:%M:%S')} ~ {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
     orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'))
     logging.info(f"本次拉取订单数: {len(orders)}")
+
+    save_orders(orders)
+    logging.info(f"已保存 {len(orders)} 条订单。")
+    logging.info(f"本次同步任务完成，总计保存订单数: {len(orders)}")
+    # 只要不是23:01的强制任务，都更新拉取时间
+    if now.strftime('%H:%M') != '23:01':
+        set_last_fetch_time(end_time)
+
+    # 合单分组创建
     if orders:
 
         createDict = {}
         for order in orders:
-            if order['orderId'] not in createDict:
-                createDict[order['orderId']] = []
-            createDict[order['orderId']].append(order['subOrderId'])
+            group_tag = order.get('groupTag', '')  # 获取合单标识
+            if group_tag not in createDict:
+                createDict[group_tag] = []
+            createDict[group_tag].append(order['subOrderId'])
             
         # 生成合单分组，每组生成唯一 groupId
         create_groups = []
         now_str = now.strftime('%y%m%d%H%M')
-        for idx, (order_id, sub_order_ids) in enumerate(createDict.items(), 1):
+        for idx, (group_tag, sub_order_ids) in enumerate(createDict.items(), 1):
             group_id = f"{now_str}{idx:04d}"
             group = {
                 "groupId": group_id,
@@ -43,21 +53,19 @@ def job():
             create_groups.append(group)
 
         print(create_groups)
-        print("++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
+        print("开始 创建合单分组")
         # 分批，每批最多20个group
         BATCH_SIZE = 20
         total_groups = len(create_groups)
         for i in range(0, total_groups, BATCH_SIZE):
             batch = create_groups[i:i+BATCH_SIZE]
             print(f"正在处理第 {i//BATCH_SIZE+1} 批，共 {len(batch)} 个group")
-            #create_package(batch)
-          
-        # save_orders(orders)
-        logging.info(f"已保存 {len(orders)} 条订单。")
-    logging.info(f"本次同步任务完成，总计保存订单数: {len(orders)}")
-    # 只要不是23:01的强制任务，都更新拉取时间
-    if now.strftime('%H:%M') != '23:01':
-        set_last_fetch_time(end_time)
+            create_package_result = create_package(batch)
+            print(create_package_result)
+            print("合单分组创建成功")
+        
+        
+    
 
 def clean_text(text):
     if not isinstance(text, str):
