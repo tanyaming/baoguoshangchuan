@@ -88,16 +88,18 @@ def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
     for attempt in range(RETRY_COUNT):
         try:
-            # resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            # print("[create_package] 请求头:", headers)
-            # print("[create_package] 请求体:", data_str)
-            # print("[create_package] 响应:", resp.text)
-            # resp.raise_for_status()
-            # return resp.json()
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            print("[create_package] 请求头:", headers)
+            print("[create_package] 请求体:", data_str)
+            print("[create_package] 响应:", resp.text)
+            resp.raise_for_status()
+            return resp.json()
         except Exception as e:
             print(f"[create_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
             time.sleep(RETRY_DELAY)
-    return {"success": False, "message": "API连续重试失败"}
+    else:
+        return {"success": False, "message": "API连续重试失败"}
+    return {"success": True, "message": "API请求成功"}
 
 # 包裹单发货
 def ship_package(package_ids: List[str]) -> Dict[str, Any]:

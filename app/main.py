@@ -1,6 +1,6 @@
 import time
 import schedule
-from api_client import fetch_orders
+from api_client import fetch_orders, create_package, ship_package, query_package
 from storage import save_orders_to_db
 from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
@@ -74,9 +74,20 @@ def job():
         total_groups = len(create_groups)
         for i in range(0, total_groups, BATCH_SIZE):
             batch = create_groups[i:i+BATCH_SIZE]
-            print(f"正在处理第 {i//BATCH_SIZE+1} 批，共 {len(batch)} 个group")
-            # create_package_result = create_package(batch)
-            # print(create_package_result)
+            print(f"正在处理第 {i//BATCH_SIZE+1}   {len(batch)} 个group")
+            create_package_result = create_package(batch)
+            print(create_package_result)
+            # 修正 packageId 处理方式
+            if create_package_result.get('success') and 'data' in create_package_result:
+                # data 是列表，提取所有 packageId
+                package_ids = [item['packageId'] for item in create_package_result['data'] if 'packageId' in item]
+                print(f"本批次生成的 packageId: {package_ids}")
+                query_package_result = query_package(package_ids)
+                print("查询包裹单结果：")
+                print(query_package_result)
+            else: 
+                print("未能成功获取 packageId，返回内容：", create_package_result)
+
         print("合单分组创建完成")
 
 def clean_text(text):
@@ -107,11 +118,9 @@ def start_flask():
 
 if __name__ == "__main__":
     # 启动 Flask 服务线程
-    flask_thread = threading.Thread(target=start_flask)
-    flask_thread.daemon = True
-    flask_thread.start()
+    # flask_thread = threading.Thread(target=start_flask)
+    # flask_thread.daemon = True
+    # flask_thread.start()
 
-    while True:
-          time.sleep(1)
     # 启动定时任务主循环
-    # main()
+     main()
