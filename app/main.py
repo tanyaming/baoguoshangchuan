@@ -1,7 +1,7 @@
 import time
 import schedule
 from api_client import fetch_orders, create_package, ship_package, query_package
-from storage import save_orders_to_db
+from storage import save_orders_to_db, save_packages_to_db
 from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
 from datetime import datetime, timedelta
@@ -82,9 +82,15 @@ def job():
                 # data 是列表，提取所有 packageId
                 package_ids = [item['packageId'] for item in create_package_result['data'] if 'packageId' in item]
                 print(f"本批次生成的 packageId: {package_ids}")
+
                 query_package_result = query_package(package_ids)
                 print("查询包裹单结果：")
                 print(query_package_result)
+                # 存储包裹单到数据库
+                if query_package_result.get('success') and 'data' in query_package_result:
+                    save_packages_to_db(query_package_result['data'])
+                else:
+                    print("未能成功获取包裹单数据，返回内容：", query_package_result)
             else: 
                 print("未能成功获取 packageId，返回内容：", create_package_result)
 

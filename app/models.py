@@ -87,3 +87,30 @@ class Order:
     salesUnitsQty: int
     firstCategoryId: int
     firstCategoryName: str
+
+
+def create_packages_table(cursor):
+    """
+    创建包裹单表，字段参考包裹单接口返回的典型数据结构
+    """
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS packages (
+            packageId VARCHAR(64) PRIMARY KEY,
+            groupId VARCHAR(64),
+            deliveryTime DATE,
+            parkId VARCHAR(64),
+            parkName VARCHAR(128),
+            warehouseId VARCHAR(64),
+            warehouseName VARCHAR(128),
+            stationCode VARCHAR(64),
+            storeNo VARCHAR(64),
+            storeName VARCHAR(128),
+            preAssembleCode VARCHAR(64),
+            packageType VARCHAR(32),
+            packageTypeDesc VARCHAR(64),
+            routeJobStatus VARCHAR(32),
+            routeJobStatusDesc VARCHAR(64),
+            orders TEXT,
+            createTime DATETIME DEFAULT CURRENT_TIMESTAMP 
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    ''')
