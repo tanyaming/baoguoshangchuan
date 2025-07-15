@@ -23,9 +23,7 @@ def handle_webhook():
     # 返回成功响应（简道云需要接收成功状态码）
     return jsonify({"status": "success", "message": "Data received"}), 200
 
-
 # 业务逻辑函数
-
 def job():
     logging.info("开始获取订单数据...")
     now = datetime.now()
@@ -90,9 +88,10 @@ def job():
                     if code == "1001" and 'packageId' in item:        #创建包裹单成功
                         package_ids.append(item.get('packageId'))
                         print("********************包裹创建成功 保存包裹单")
-                    elif code == "9982" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单
+                    elif code == "9981" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单
                         for group in batch:
-                            sub_order_ids.extend([order['subOrderId'] for order in group['orders']])
+                            if group.get('groupId') == item.get('groupId'):
+                                sub_order_ids.extend([order['subOrderId'] for order in group['orders']])
                         print(f"********************用户取消订单 需要查询那些是还未取消的订单: {sub_order_ids}")
                     else:                                             # 其他情况 包裹创建失败
                         print("********************包裹创建失败 返回内容：", item.get('message'))
