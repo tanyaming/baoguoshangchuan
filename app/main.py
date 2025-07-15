@@ -67,30 +67,58 @@ def job():
                 "orders": [{"subOrderId": sid} for sid in sub_order_ids]
             }
             create_groups.append(group)
-        print(create_groups)
         print("开始 创建合单分组")
-        # 分批，每批最多20个group
+        # 分批，每批最多20个group  
         BATCH_SIZE = 20
         total_groups = len(create_groups)
         for i in range(0, total_groups, BATCH_SIZE):
             batch = create_groups[i:i+BATCH_SIZE]
             print(f"正在处理第 {i//BATCH_SIZE+1}   {len(batch)} 个group")
-            create_package_result = create_package(batch)
-            print(create_package_result)
-            # 修正 packageId 处理方式
-            if create_package_result.get('success') and 'data' in create_package_result:
-                # data 是列表，提取所有 packageId
-                package_ids = [item['packageId'] for item in create_package_result['data'] if 'packageId' in item]
-                print(f"本批次生成的 packageId: {package_ids}")
+            print(batch)
+            create_package_result = create_package(batch) #创建包裹单 创建以后是数组·
+            # 修正 packageId 处理方式 
+            if create_package_result.get('success') and 'data' in create_package_result:    # 这里是一个数组 里面有多个对象  对单个对象逐个处理
 
-                query_package_result = query_package(package_ids)
-                print("查询包裹单结果：")
-                print(query_package_result)
-                # 存储包裹单到数据库
-                if query_package_result.get('success') and 'data' in query_package_result:
-                    save_packages_to_db(query_package_result['data'])
-                else:
-                    print("未能成功获取包裹单数据，返回内容：", query_package_result)
+                package_ids = []
+                sub_order_ids = []
+                print(create_package_result['data'])
+                for item in create_package_result['data']:
+                    print("item++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
+                    print(item)
+
+                    code = item.get('code')
+                    if code == "1001" and 'packageId' in item:        #创建包裹单成功
+                        package_ids.append(item.get('packageId'))
+                        print("********************包裹创建成功 保存包裹单")
+                    elif code == "9982" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单
+                        for group in batch:
+                            sub_order_ids.extend([order['subOrderId'] for order in group['orders']])
+                        print(f"********************用户取消订单 需要查询那些是还未取消的订单: {sub_order_ids}")
+                    else:                                             # 其他情况 包裹创建失败
+                        print("********************包裹创建失败 返回内容：", item.get('message'))
+                        continue
+
+                    print(f"本批次生成的 packageId: {package_ids}")
+                    print(f"本批次的合单号 subOrderId: {sub_order_ids}")
+
+                    # 优先按packageId查询，其次按subOrderId查询
+                    if package_ids:
+                        query_package_result = query_package(package_ids=package_ids)
+                        print("根据 packageId 查询包裹单结果：")
+                        print(query_package_result)
+                        if query_package_result.get('success') and 'data' in query_package_result:#
+                            save_packages_to_db(query_package_result['data'])
+                        else:
+                            print("未能成功获取包裹单数据，返回内容：", query_package_result)
+                    else: # 如果package_ids为空，则按合单号查询
+                        query_package_result = query_package(sub_order_ids=sub_order_ids)
+                        print("包裹创建失败 根据 subOrderId 查询包裹单结果：")
+                        print(query_package_result)
+                        if query_package_result.get('success') and 'data' in query_package_result:
+                            print("保存包裹数据：","+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
+                            save_packages_to_db(query_package_result['data'])
+                        else:
+                            print("未能成功获取包裹单数据，返回内容：", query_package_result)
             else: 
                 print("未能成功获取 packageId，返回内容：", create_package_result)
 
