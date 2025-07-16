@@ -23,6 +23,39 @@ def handle_webhook():
     # 返回成功响应（简道云需要接收成功状态码）
     return jsonify({"status": "success", "message": "Data received"}), 200
 
+def extract_package_numbers(input_string):
+    """从输入字符串中提取包裹号并返回一个数组"""
+    # 定义正则表达式模式来匹配包裹号
+    # 这里假设包裹号的格式为以"ME"开头，后面跟着数字
+    pattern = r'包裹号([A-Z0-9]+)'
+    # 使用正则表达式查找所有匹配的包裹号
+    package_numbers = re.findall(pattern, input_string)
+    # 去重并保持原始顺序
+    unique_numbers = []
+    for num in package_numbers:
+        if num not in unique_numbers:
+            unique_numbers.append(num)
+    return unique_numbers
+
+def create_hedan_group(orders,now)->list:
+    createDict = {}
+    for order in orders:
+        group_tag = order.get('groupTag', '')  # 获取合单标识
+        if group_tag not in createDict:
+            createDict[group_tag] = []
+        createDict[group_tag].append(order['subOrderId'])
+        #生成合单分组，每组生成唯一 groupId
+    create_groups = []
+    now_str = now.strftime('%y%m%d%H%M')
+    for idx, (group_tag, sub_order_ids) in enumerate(createDict.items(), 1):
+        group_id = f"{now_str}{idx:04d}"
+        group = {
+             "groupId": group_id,
+             "orders": [{"subOrderId": sid} for sid in sub_order_ids]
+        }
+        create_groups.append(group)
+    return create_groups
+
 # 业务逻辑函数
 def job():
     logging.info("开始获取订单数据...")
@@ -49,22 +82,7 @@ def job():
 
     # 合单分组创建
     if orders:
-        createDict = {}
-        for order in orders:
-            group_tag = order.get('groupTag', '')  # 获取合单标识
-            if group_tag not in createDict:
-                createDict[group_tag] = []
-            createDict[group_tag].append(order['subOrderId'])
-        #生成合单分组，每组生成唯一 groupId
-        create_groups = []
-        now_str = now.strftime('%y%m%d%H%M')
-        for idx, (group_tag, sub_order_ids) in enumerate(createDict.items(), 1):
-            group_id = f"{now_str}{idx:04d}"
-            group = {
-                "groupId": group_id,
-                "orders": [{"subOrderId": sid} for sid in sub_order_ids]
-            }
-            create_groups.append(group)
+        create_groups = create_hedan_group(orders,now)
         print("开始 创建合单分组")
         # 分批，每批最多20个group  
         BATCH_SIZE = 20
@@ -77,31 +95,55 @@ def job():
             # 修正 packageId 处理方式 
             if create_package_result.get('success') and 'data' in create_package_result:    # 这里是一个数组 里面有多个对象  对单个对象逐个处理
 
-                
-
                 print(create_package_result['data'])
                 for item in create_package_result['data']:
                     print("item++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
                     print(item)
-                    package_ids = []
-                    sub_order_ids = []
-                    
+                    package_ids = [] # 包裹单号
+                    sub_order_ids = [] # 未取消的子订单号合集
+                    cancel_package_ids = [] # 取消的子订单号合集
+
                     code = item.get('code')
                     if code == "1001" and 'packageId' in item:        #创建包裹单成功
                         package_ids.append(item.get('packageId'))
                         print("********************包裹创建成功 保存包裹单")
-                    elif code == "9981" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单
-                        for group in batch:
+                    elif code == "9981" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单+++++++++++++++++++++++++++++++++++++++++++++++
+                        message = item.get('message', '')
+                        matches = re.findall(r'(\d+)已取消', message)
+                        cancel_package_ids.extend(matches)
+
+                        print(f"取消的子订单号合集: {cancel_package_ids}")  
+                        for group in batch:   #获取到未取消的子订单号所在的合单号
                             if group.get('groupId') == item.get('groupId'):
-                                sub_order_ids.extend([order['subOrderId'] for order in group['orders']])
-                        print(f"********************用户取消订单 需要查询那些是还未取消的订单: {sub_order_ids}")
+                                for order in group['orders']:
+                                    if order['subOrderId'] not in cancel_package_ids:
+                                        sub_order_ids.append(order['subOrderId'])
+                        print(f"本批次未取消的子订单号 subOrderId: {sub_order_ids}")
+                        if sub_order_ids:
+                            now_str = now.strftime('%y%m%d%H%M')
+                            group_id = f"{now_str}{0:04d}"
+                            group = {
+                                "groupId": group_id,
+                                "orders": [{"subOrderId": sid} for sid in sub_order_ids]
+                            }
+                            new_create_package_result = create_package(group)
+                            print(f"新创建的包裹单结果: {new_create_package_result}")
+                            if new_create_package_result.get('success') and 'data' in new_create_package_result:
+                                package_ids.append(new_create_package_result['data']['packageId'])
+                                print(f"新创建的包裹单号: {package_ids}")
+                            else:
+                                print("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+
+                    elif code == "9982" and 'groupId' in item: #包裹已经创建
+                        print("都已经创建包裹单号，提取包裹单号")
+                        package_ids = extract_package_numbers(item.get('message', ''))
+                   
                     else:                                             # 其他情况 包裹创建失败
                         print("********************包裹创建失败 返回内容：", item.get('message'))
                         continue
 
                     print(f"本批次生成的 packageId: {package_ids}")
                     print(f"本批次的合单号 subOrderId: {sub_order_ids}")
-
                     # 优先按packageId查询，其次按subOrderId查询
                     if package_ids:
                         query_package_result = query_package(package_ids=package_ids)
@@ -112,14 +154,16 @@ def job():
                         else:
                             print("未能成功获取包裹单数据，返回内容：", query_package_result)
                     else: # 如果package_ids为空，则按合单号查询
-                        query_package_result = query_package(sub_order_ids=sub_order_ids)
-                        print("包裹创建失败 根据 subOrderId 查询包裹单结果：")
-                        print(query_package_result)
-                        if query_package_result.get('success') and 'data' in query_package_result:
-                            print("保存包裹数据：","+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
-                            save_packages_to_db(query_package_result['data'])
-                        else:
-                            print("未能成功获取包裹单数据，返回内容：", query_package_result)
+                        print("package_ids为空，")
+                        pass
+                        # query_package_result = query_package(sub_order_ids=sub_order_ids)
+                        # print("包裹创建失败 根据 subOrderId 查询包裹单结果：")
+                        # print(query_package_result)
+                        # if query_package_result.get('success') and 'data' in query_package_result:
+                        #     print("保存包裹数据：","+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
+                        #     save_packages_to_db(query_package_result['data'])
+                        # else:
+                        #     print("未能成功获取包裹单数据，返回内容：", query_package_result)
             else: 
                 print("未能成功获取 packageId，返回内容：", create_package_result)
 
