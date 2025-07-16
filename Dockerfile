@@ -6,7 +6,8 @@ WORKDIR /app
 
 # 复制依赖文件
 COPY requirements.txt ./
-
+# 复制 last_fetch_time.txt 文件
+COPY last_fetch_time.txt ./
 
 # 安装依赖
 RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt

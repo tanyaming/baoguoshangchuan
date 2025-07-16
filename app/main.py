@@ -77,13 +77,15 @@ def job():
             # 修正 packageId 处理方式 
             if create_package_result.get('success') and 'data' in create_package_result:    # 这里是一个数组 里面有多个对象  对单个对象逐个处理
 
-                package_ids = []
-                sub_order_ids = []
+                
+
                 print(create_package_result['data'])
                 for item in create_package_result['data']:
                     print("item++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++")
                     print(item)
-
+                    package_ids = []
+                    sub_order_ids = []
+                    
                     code = item.get('code')
                     if code == "1001" and 'packageId' in item:        #创建包裹单成功
                         package_ids.append(item.get('packageId'))
@@ -120,8 +122,6 @@ def job():
                             print("未能成功获取包裹单数据，返回内容：", query_package_result)
             else: 
                 print("未能成功获取 packageId，返回内容：", create_package_result)
-
-        print("合单分组创建完成")
 
 def clean_text(text):
     if not isinstance(text, str):
