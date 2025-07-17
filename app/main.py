@@ -127,7 +127,7 @@ def job():
                         if sub_order_ids:
                             now_str = now.strftime('%y%m%d%H%M')
                             # 这里groupId可以用原groupId加后缀，避免重复
-                            group_id = f"{item.get('groupId')}_retry"
+                            group_id = f"{item.get('groupId')}"
                             new_group = {
                                 "groupId": group_id,
                                 "orders": [{"subOrderId": sid} for sid in sub_order_ids]
