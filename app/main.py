@@ -67,11 +67,6 @@ def api_package_detail():
 
 
 
-
-
-
-
-
 def extract_package_numbers(input_string):
     """从输入字符串中提取包裹号并返回一个数组"""
     # 定义正则表达式模式来匹配包裹号
@@ -250,7 +245,7 @@ def main():
         time.sleep(1)
 
 def start_flask():
-    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=59999, debug=False, use_reloader=False)
 
 if __name__ == "__main__":
     # 启动 Flask 服务线程

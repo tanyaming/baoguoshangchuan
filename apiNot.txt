@@ -344,3 +344,32 @@ packageIds String[] 是 包裹单号集合, 最多 500 个
  
  "rspDesc": "操作成功" 
 }
+
+
+
+@app.route('/api/package_detail', methods=['GET'])
+def api_package_detail():
+    """
+    查询单个包裹详情，并返回解析后的订单详情列表。
+    参数：packageId
+    返回：包裹详情 + orders_detail（订单详情列表）
+    """
+    package_id = request.args.get('packageId')
+    if not package_id:
+        return jsonify({"success": False, "msg": "缺少packageId参数"}), 400
+    package = get_package_by_id(package_id)
+    if not package:
+        return jsonify({"success": False, "msg": "未找到包裹单"}), 404
+    # 解析orders字段，提取subOrderId
+    orders = package.get('orders', [])
+    sub_order_ids = []
+    for item in orders:
+        if isinstance(item, dict) and 'subOrderId' in item:
+            sub_order_ids.append(item['subOrderId'])
+        elif isinstance(item, str):
+            # 兼容orders为字符串数组的情况
+            sub_order_ids.append(item)
+    # 查询订单详情
+    orders_detail = get_orders_by_suborder_ids(sub_order_ids)
+    package['orders_detail'] = orders_detail
+    return jsonify({"success": True, "data": package})
