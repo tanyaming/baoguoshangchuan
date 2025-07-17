@@ -1,7 +1,7 @@
 import time
 import schedule
 from api_client import fetch_orders, create_package, ship_package, query_package
-from storage import save_orders_to_db, save_packages_to_db
+from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids
 from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
 from datetime import datetime, timedelta
@@ -12,16 +12,65 @@ import threading
 
 app = Flask(__name__)
 
-# 路由注册区
-@app.route('/webhook', methods=['GET', 'POST'])
-def handle_webhook():
-    data = request.json  # 获取POST请求中的JSON数据
-    if not data:
-        return jsonify({"status": "error", "message": "No data provided"}), 400
-    # 处理数据，例如保存到数据库
-    print(f"Received data: {data}")
-    # 返回成功响应（简道云需要接收成功状态码）
-    return jsonify({"status": "success", "message": "Data received"}), 200
+# 路由注
+@app.route('/api/packages', methods=['GET'])
+def api_get_packages():
+    """
+    查询包裹单数据，支持分页和简单条件过滤。
+    参数：
+      - limit: 每页条数，默认20
+      - offset: 偏移量，默认0
+      - 其他字段作为过滤条件，如storeNo、packageId等
+    """
+    limit = int(request.args.get('limit', 20))
+    offset = int(request.args.get('offset', 0))
+    # 支持的过滤字段
+    filter_fields = [
+        'packageId', 'groupId', 'parkId', 'warehouseId', 'stationCode', 'storeNo', 'preAssembleCode', 'packageType', 'routeJobStatus'
+    ]
+    filters = {}
+    for field in filter_fields:
+        value = request.args.get(field)
+        if value:
+            filters[field] = value
+    packages = get_packages_from_db(limit=limit, offset=offset, filters=filters)
+    return jsonify({"success": True, "data": packages})
+
+@app.route('/api/package_detail', methods=['GET'])
+def api_package_detail():
+    """
+    查询单个包裹详情，并返回解析后的订单详情列表。
+    参数：packageId
+    返回：包裹详情 + orders_detail（订单详情列表）
+    """
+    package_id = request.args.get('packageId')
+    if not package_id:
+        return jsonify({"success": False, "msg": "缺少packageId参数"}), 400
+    package = get_package_by_id(package_id)
+    if not package:
+        return jsonify({"success": False, "msg": "未找到包裹单"}), 404
+    # 解析orders字段，提取subOrderId
+    orders = package.get('orders', [])
+    sub_order_ids = []
+    for item in orders:
+        if isinstance(item, dict) and 'subOrderId' in item:
+            sub_order_ids.append(item['subOrderId'])
+        elif isinstance(item, str):
+            # 兼容orders为字符串数组的情况
+            sub_order_ids.append(item)
+    # 查询订单详情
+    orders_detail = get_orders_by_suborder_ids(sub_order_ids)
+    package['orders_detail'] = orders_detail
+    return jsonify({"success": True, "data": package})
+
+
+
+
+
+
+
+
+
 
 def extract_package_numbers(input_string):
     """从输入字符串中提取包裹号并返回一个数组"""
@@ -160,7 +209,7 @@ def job():
                         continue
 
                     print(f"本批次生成的 packageId: {package_ids}")
-                    print(f"本批次的合单号 subOrderId: {sub_order_ids}")
+                    print(f"本批次的子订单号 subOrderId: {sub_order_ids}")
                     # 优先按packageId查询，其次按subOrderId查询
                     if package_ids:
                         query_package_result = query_package(package_ids=package_ids)
@@ -201,13 +250,13 @@ def main():
         time.sleep(1)
 
 def start_flask():
-    app.run(host="0.0.0.0", port=55559, debug=False, use_reloader=False)
+    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=False)
 
 if __name__ == "__main__":
     # 启动 Flask 服务线程
-    # flask_thread = threading.Thread(target=start_flask)
-    # flask_thread.daemon = True
-    # flask_thread.start()
+    flask_thread = threading.Thread(target=start_flask)
+    flask_thread.daemon = True
+    flask_thread.start()
 
     # 启动定时任务主循环
-     main()
+    main()

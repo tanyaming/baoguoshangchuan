@@ -117,4 +117,95 @@ def save_packages_to_db(packages: List[Dict]):
     except Exception as e:
         logging.error(f"批量保存包裹单失败: {e}")
     finally:
+        close_db_connection(conn)
+
+
+#开发接口给微信调用
+def get_packages_from_db(limit=20, offset=0, filters=None):
+    """
+    从数据库查询包裹单数据，支持分页和简单条件过滤。
+    :param limit: 返回的最大条数
+    :param offset: 偏移量
+    :param filters: 字典类型的过滤条件，如{"storeNo": "xxx"}
+    :return: 包裹单列表
+    """
+    conn = get_db_connection()
+    if not conn:
+        logging.error("无法连接数据库，无法查询包裹单。")
+        return []
+    try:
+        cursor = conn.cursor(dictionary=True)
+        sql = "SELECT * FROM packages"
+        params = []
+        if filters:
+            where_clauses = []
+            for k, v in filters.items():
+                where_clauses.append(f"{k}=%s")
+                params.append(v)
+            if where_clauses:
+                sql += " WHERE " + " AND ".join(where_clauses)
+        sql += " ORDER BY createTime DESC LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
+        # orders字段为json字符串，转为对象
+        for row in rows:
+            if row.get('orders'):
+                try:
+                    row['orders'] = json.loads(row['orders'])
+                except Exception:
+                    pass
+        return rows
+    except Exception as e:
+        logging.error(f"查询包裹单失败: {e}")
+        return []
+    finally:
+        close_db_connection(conn)
+
+def get_package_by_id(package_id):
+    """
+    根据包裹单号查询包裹详情。
+    """
+    conn = get_db_connection()
+    if not conn:
+        logging.error("无法连接数据库，无法查询包裹单。")
+        return None
+    try:
+        cursor = conn.cursor(dictionary=True)
+        sql = "SELECT * FROM packages WHERE packageId=%s"
+        cursor.execute(sql, (package_id,))
+        row = cursor.fetchone()
+        if row and row.get('orders'):
+            try:
+                row['orders'] = json.loads(row['orders'])
+            except Exception:
+                row['orders'] = []
+        return row
+    except Exception as e:
+        logging.error(f"查询包裹单失败: {e}")
+        return None
+    finally:
+        close_db_connection(conn)
+
+def get_orders_by_suborder_ids(suborder_ids):
+    """
+    根据subOrderId列表批量查询订单详情。
+    """
+    if not suborder_ids:
+        return []
+    conn = get_db_connection()
+    if not conn:
+        logging.error("无法连接数据库，无法查询订单。"); return []
+    try:
+        cursor = conn.cursor(dictionary=True)
+        # 构造IN查询
+        format_strings = ','.join(['%s'] * len(suborder_ids))
+        sql = f"SELECT * FROM orders WHERE subOrderId IN ({format_strings})"
+        cursor.execute(sql, tuple(suborder_ids))
+        rows = cursor.fetchall()
+        return rows
+    except Exception as e:
+        logging.error(f"批量查询订单失败: {e}")
+        return []
+    finally:
         close_db_connection(conn) 
