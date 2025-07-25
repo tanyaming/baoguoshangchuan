@@ -228,7 +228,9 @@ data Object[] 是 返回参数集合
  ], 
  "rspCode": "success", 
  "rspDesc": "操作成功" 
-} 
+}
+
+
 3.8 查询包裹单 
 接口名称 /vendor/package/query 
 接口描述 查询包裹单，包裹单号/销售子单号任选其一传入 20 

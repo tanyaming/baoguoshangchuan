@@ -120,21 +120,37 @@ def save_packages_to_db(packages: List[Dict]):
         close_db_connection(conn)
 
 
-#开发接口给微信调用
+#开发接口给安卓原生应用调用
 def get_packages_from_db(limit=20, offset=0, filters=None):
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
     :param limit: 返回的最大条数
     :param offset: 偏移量
     :param filters: 字典类型的过滤条件，如{"storeNo": "xxx"}
-    :return: 包裹单列表
+    :return: (包裹单列表, 总数)
     """
     conn = get_db_connection()
     if not conn:
         logging.error("无法连接数据库，无法查询包裹单。")
-        return []
+        return [], 0
     try:
         cursor = conn.cursor(dictionary=True)
+        
+        # 先查询总数
+        count_sql = "SELECT COUNT(*) as total FROM packages"
+        count_params = []
+        if filters:
+            where_clauses = []
+            for k, v in filters.items():
+                where_clauses.append(f"{k}=%s")
+                count_params.append(v)
+            if where_clauses:
+                count_sql += " WHERE " + " AND ".join(where_clauses)
+        
+        cursor.execute(count_sql, count_params)
+        total_count = cursor.fetchone()['total']
+        
+        # 查询分页数据
         sql = "SELECT * FROM packages"
         params = []
         if filters:
@@ -146,8 +162,18 @@ def get_packages_from_db(limit=20, offset=0, filters=None):
                 sql += " WHERE " + " AND ".join(where_clauses)
         sql += " ORDER BY createTime DESC LIMIT %s OFFSET %s"
         params.extend([limit, offset])
+        
+        # 添加调试日志
+        logging.info(f"执行SQL: {sql}")
+        logging.info(f"参数: {params}")
+        logging.info(f"总数: {total_count}")
+        
         cursor.execute(sql, params)
         rows = cursor.fetchall()
+        
+        # 添加返回数据调试
+        logging.info(f"实际返回条数: {len(rows)}")
+        
         # orders字段为json字符串，转为对象
         for row in rows:
             if row.get('orders'):
@@ -155,10 +181,10 @@ def get_packages_from_db(limit=20, offset=0, filters=None):
                     row['orders'] = json.loads(row['orders'])
                 except Exception:
                     pass
-        return rows
+        return rows, total_count
     except Exception as e:
         logging.error(f"查询包裹单失败: {e}")
-        return []
+        return [], 0
     finally:
         close_db_connection(conn)
 

@@ -35,12 +35,14 @@ def api_get_packages():
         value = request.args.get(field)
         if value:
             filters[field] = value
-    packages = get_packages_from_db(limit=limit, offset=offset, filters=filters)
-    return jsonify({"success": True, "data": packages})
+    # 建议添加参数验证
+    if limit <= 0 or limit > 1000:  # 防止过大的查询
+        limit = 20
+    if offset < 0:
+        offset = 0
+    packages, total_count = get_packages_from_db(limit=limit, offset=offset, filters=filters)
+    return jsonify({"success": True, "data": packages, "total": total_count, "limit": limit, "offset": offset})
 
-
-
-#sss
 
 @app.route('/api/package_detail', methods=['GET'])
 def api_package_detail():
@@ -48,6 +50,7 @@ def api_package_detail():
     查询单个包裹详情，并返回解析后的订单详情列表。
     参数：packageId
     返回：包裹详情 + orders_detail（订单详情列表）
+    优化：接口返回的orders字段为对象数组
     """
     package_id = request.args.get('packageId')
     if not package_id:
@@ -55,17 +58,24 @@ def api_package_detail():
     package = get_package_by_id(package_id)
     if not package:
         return jsonify({"success": False, "msg": "未找到包裹单"}), 404
-    # 解析orders字段，提取subOrderId
+
+    # 解析orders字段，确保为对象数组
     orders = package.get('orders', [])
+    orders_obj_list = []
     sub_order_ids = []
+
     for item in orders:
         if isinstance(item, dict) and 'subOrderId' in item:
+            orders_obj_list.append(item)
             sub_order_ids.append(item['subOrderId'])
         elif isinstance(item, str):
-            # 兼容orders为字符串数组的情况
+            # 兼容orders为字符串数组的情况，转为对象
+            orders_obj_list.append({'subOrderId': item})
             sub_order_ids.append(item)
+
     # 查询订单详情
     orders_detail = get_orders_by_suborder_ids(sub_order_ids)
+    package['orders'] = orders_obj_list  # 优化：返回对象数组
     package['orders_detail'] = orders_detail
     return jsonify({"success": True, "data": package})
 
