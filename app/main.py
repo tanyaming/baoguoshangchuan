@@ -1,7 +1,7 @@
 import time
 import schedule
 from api_client import fetch_orders, create_package, ship_package, query_package
-from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids
+from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
 from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
 from datetime import datetime, timedelta
@@ -79,8 +79,47 @@ def api_package_detail():
     package['orders_detail'] = orders_detail
     return jsonify({"success": True, "data": package})
 
-
-
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    """
+    用户登录接口
+    请求参数：
+      - account: 用户账号
+      - password: 用户密码
+    返回：用户信息（账号、密码、用户名）
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+        
+        account = data.get('account')
+        password = data.get('password')
+        
+        # 参数验证
+        if not account or not password:
+            return jsonify({"success": False, "msg": "账号和密码不能为空"}), 400
+        
+        # 验证用户登录
+        user = verify_user_login(account, password)
+        
+        if user:
+            return jsonify({
+                "success": True, 
+                "msg": "登录成功",
+                "data": {
+                    "account": user['account'],
+                    "password": user['password'],
+                    "username": user['username']
+                }
+            })
+        else:
+            return jsonify({"success": False, "msg": "账号密码不存在联系供应商核实账号密码信息"}), 401
+            
+    except Exception as e:
+        logging.error(f"登录接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 
 def extract_package_numbers(input_string):

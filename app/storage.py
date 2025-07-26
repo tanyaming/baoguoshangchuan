@@ -234,4 +234,54 @@ def get_orders_by_suborder_ids(suborder_ids):
         logging.error(f"批量查询订单失败: {e}")
         return []
     finally:
+        close_db_connection(conn)
+
+def verify_user_login(account, password):
+    """
+    验证用户登录，根据账号和密码查询用户信息
+    :param account: 用户账号
+    :param password: 用户密码
+    :return: 用户信息字典或None
+    """
+    conn = get_db_connection()
+    if not conn:
+        logging.error("无法连接数据库，无法验证用户登录。")
+        return None
+    
+    try:
+        cursor = conn.cursor(dictionary=True)
+        
+        # 先查询是否存在该账号
+        check_account_sql = "SELECT account, password, username FROM users WHERE account = %s"
+        cursor.execute(check_account_sql, (account,))
+        account_exists = cursor.fetchone()
+        
+        if account_exists:
+            logging.info(f"找到账号 {account}，密码匹配检查中...")
+            logging.info(f"数据库中的密码: {account_exists['password']}")
+            logging.info(f"输入的密码: {password}")
+            
+            # 再查询账号密码匹配
+            sql = "SELECT account, password, username FROM users WHERE account = %s AND password = %s"
+            cursor.execute(sql, (account, password))
+            user = cursor.fetchone()
+            
+            if user:
+                logging.info(f"用户 {account} 登录成功")
+                return user
+            else:
+                logging.warning(f"用户 {account} 密码错误")
+                return None
+        else:
+            logging.warning(f"账号 {account} 不存在")
+            # 查询一下数据库中有哪些用户（用于调试）
+            cursor.execute("SELECT account FROM users LIMIT 5")
+            existing_users = cursor.fetchall()
+            logging.info(f"数据库中现有用户: {[u['account'] for u in existing_users]}")
+            return None
+            
+    except Exception as e:
+        logging.error(f"验证用户登录失败: {e}")
+        return None
+    finally:
         close_db_connection(conn) 
