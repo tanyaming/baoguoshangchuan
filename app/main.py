@@ -1,8 +1,14 @@
 import time
 import schedule
-from api_client import fetch_orders, create_package, ship_package, query_package
-from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
-from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
+try:
+    from .api_client import fetch_orders, create_package, ship_package, query_package
+    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
+    from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time
+except ImportError:
+    # 当直接运行时使用绝对导入
+    from api_client import fetch_orders, create_package, ship_package, query_package
+    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
+    from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
 from datetime import datetime, timedelta
 import os
@@ -22,10 +28,15 @@ def api_get_packages():
     参数：
       - limit: 每页条数，默认20
       - offset: 偏移量，默认0
+      - routeJobStatus: 包裹单履约状态，默认0待发货  4已发货
+      - warehouseId: 仓库id，默认空
       - 其他字段作为过滤条件，如storeNo、packageId等
     """
     limit = int(request.args.get('limit', 20))
     offset = int(request.args.get('offset', 0))
+    routeJobStatus = request.args.get('routeJobStatus', 'WAIT_VENDOR_SEND')
+    warehouseId = request.args.get('warehouseId', '')
+
     # 支持的过滤字段
     filter_fields = [
         'packageId', 'groupId', 'parkId', 'warehouseId', 'stationCode', 'storeNo', 'preAssembleCode', 'packageType', 'routeJobStatus'
@@ -40,7 +51,7 @@ def api_get_packages():
         limit = 20
     if offset < 0:
         offset = 0
-    packages, total_count = get_packages_from_db(limit=limit, offset=offset, filters=filters)
+    packages, total_count = get_packages_from_db(limit=limit, offset=offset, filters=filters,routeJobStatus=routeJobStatus,warehouseId=warehouseId)
     return jsonify({"success": True, "data": packages, "total": total_count, "limit": limit, "offset": offset})
 
 
@@ -291,13 +302,22 @@ def save_orders(orders):
 
 def main():
     setup_logging()
-    job()  # 立即执行一次，方便调试
-    schedule.every(5).minutes.do(job)
-    schedule.every().day.at("23:01").do(job)
-    logging.info("订单同步服务启动。")
+    try:
+        job()  # 立即执行一次，方便调试
+        schedule.every(5).minutes.do(job)
+        schedule.every().day.at("23:01").do(job)
+        logging.info("订单同步服务启动。")
+    except Exception as e:
+        logging.error(f"启动定时任务失败: {e}")
+        logging.info("继续启动Flask服务...")
+    
     while True:
-        schedule.run_pending()
-        time.sleep(1)
+        try:
+            schedule.run_pending()
+            time.sleep(1)
+        except Exception as e:
+            logging.error(f"定时任务执行失败: {e}")
+            time.sleep(5)  # 出错时等待更长时间
 
 def start_flask():
     app.run(host="0.0.0.0", port=59999, debug=False, use_reloader=False)

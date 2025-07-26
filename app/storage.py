@@ -1,5 +1,10 @@
-from db import get_db_connection, close_db_connection
-from models import create_orders_table, create_packages_table
+try:
+    from .db import get_db_connection, close_db_connection
+    from .models import create_orders_table, create_packages_table
+except ImportError:
+    # 当直接运行时使用绝对导入
+    from db import get_db_connection, close_db_connection
+    from models import create_orders_table, create_packages_table
 from typing import List, Dict
 import logging
 import re
@@ -121,7 +126,7 @@ def save_packages_to_db(packages: List[Dict]):
 
 
 #开发接口给安卓原生应用调用
-def get_packages_from_db(limit=20, offset=0, filters=None):
+def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_VENDOR_SEND',warehouseId=''):
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
     :param limit: 返回的最大条数
@@ -146,6 +151,14 @@ def get_packages_from_db(limit=20, offset=0, filters=None):
                 count_params.append(v)
             if where_clauses:
                 count_sql += " WHERE " + " AND ".join(where_clauses)
+        #订单状态
+        if routeJobStatus:
+            count_sql += " AND routeJobStatus=%s"
+            count_params.append(routeJobStatus)
+
+        if warehouseId:
+            count_sql += " AND warehouseId=%s"
+            count_params.append(warehouseId)
         
         cursor.execute(count_sql, count_params)
         total_count = cursor.fetchone()['total']
