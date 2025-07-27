@@ -18,7 +18,7 @@ ENV/
 *.swp
 *.swo
 *~
-
+*.md
 # 日志文件
 *.log
 logs/
