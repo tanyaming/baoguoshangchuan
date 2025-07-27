@@ -1,12 +1,12 @@
 import time
 import schedule
 try:
-    from .api_client import fetch_orders, create_package, ship_package, query_package
+    from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
     from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
     from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 except ImportError:
     # 当直接运行时使用绝对导入
-    from api_client import fetch_orders, create_package, ship_package, query_package
+    from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
     from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
     from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
@@ -130,6 +130,102 @@ def api_login():
             
     except Exception as e:
         logging.error(f"登录接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+
+@app.route('/api/print_waybill', methods=['POST'])
+def api_print_waybill():
+    """
+    打印面单接口
+    请求参数：
+      - packageIds: 包裹号数组，如 ["ME123456", "ME789012"]
+    返回：打印面单的结果数据
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+
+        package_ids = data.get('packageIds')
+
+        # 参数验证
+        if not package_ids:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        if not isinstance(package_ids, list):
+            return jsonify({"success": False, "msg": "包裹号必须为数组格式"}), 400
+
+        if len(package_ids) == 0:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        # 调用print_waybill接口
+        result = print_waybill(package_ids)
+
+        # 返回结果
+        if result.get('success'):
+            return jsonify({
+                "success": True,
+                "msg": "打印面单成功",
+                "data": result.get('data', [])
+            })
+        else:
+            return jsonify({
+                "success": False,
+                "msg": result.get('message', '打印面单失败'),
+                "data": result.get('data', [])
+            })
+
+    except Exception as e:
+        logging.error(f"打印面单接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+
+@app.route('/api/ship_package', methods=['POST'])
+def api_ship_package():
+    """
+    包裹单发货接口
+    请求参数：
+      - packageIds: 包裹号数组，如 ["ME123456", "ME789012"]
+    返回：发货结果数据
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+
+        package_ids = data.get('packageIds')
+
+        # 参数验证
+        if not package_ids:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        if not isinstance(package_ids, list):
+            return jsonify({"success": False, "msg": "包裹号必须为数组格式"}), 400
+
+        if len(package_ids) == 0:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        # 调用ship_package接口
+        result = ship_package(package_ids)
+
+        # 返回结果
+        if result.get('success'):
+            return jsonify({
+                "success": True,
+                "msg": "包裹发货成功",
+                "data": result.get('data', [])
+            })
+        else:
+            return jsonify({
+                "success": False,
+                "msg": result.get('message', '包裹发货失败'),
+                "data": result.get('data', [])
+            })
+
+    except Exception as e:
+        logging.error(f"包裹发货接口异常: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 
