@@ -144,21 +144,27 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
         # 先查询总数
         count_sql = "SELECT COUNT(*) as total FROM packages"
         count_params = []
+        where_clauses = []
+        
+        # 添加过滤条件
         if filters:
-            where_clauses = []
             for k, v in filters.items():
                 where_clauses.append(f"{k}=%s")
                 count_params.append(v)
-            if where_clauses:
-                count_sql += " WHERE " + " AND ".join(where_clauses)
-        #订单状态
+        
+        # 添加订单状态条件
         if routeJobStatus:
-            count_sql += " AND routeJobStatus=%s"
+            where_clauses.append("routeJobStatus=%s")
             count_params.append(routeJobStatus)
 
+        # 添加仓库ID条件
         if warehouseId:
-            count_sql += " AND warehouseId=%s"
+            where_clauses.append("warehouseId=%s")
             count_params.append(warehouseId)
+        
+        # 构建WHERE子句
+        if where_clauses:
+            count_sql += " WHERE " + " AND ".join(where_clauses)
         
         cursor.execute(count_sql, count_params)
         total_count = cursor.fetchone()['total']
