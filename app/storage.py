@@ -169,16 +169,41 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
         cursor.execute(count_sql, count_params)
         total_count = cursor.fetchone()['total']
         
+        # 调试：查询所有数据的routeJobStatus
+        cursor.execute("SELECT DISTINCT routeJobStatus, COUNT(*) as count FROM packages GROUP BY routeJobStatus")
+        all_status = cursor.fetchall()
+        logging.info(f"数据库中所有routeJobStatus值: {all_status}")
+        
+        # 调试：查询包含VENDOR的所有状态
+        cursor.execute("SELECT packageId, routeJobStatus FROM packages WHERE routeJobStatus LIKE '%VENDOR%'")
+        vendor_rows = cursor.fetchall()
+        logging.info(f"包含VENDOR的记录: {vendor_rows}")
+        
         # 查询分页数据
         sql = "SELECT * FROM packages"
         params = []
+        where_clauses = []
+        
+        # 添加过滤条件
         if filters:
-            where_clauses = []
             for k, v in filters.items():
                 where_clauses.append(f"{k}=%s")
                 params.append(v)
-            if where_clauses:
-                sql += " WHERE " + " AND ".join(where_clauses)
+        
+        # 添加订单状态条件
+        if routeJobStatus:
+            where_clauses.append("routeJobStatus=%s")
+            params.append(routeJobStatus)
+
+        # 添加仓库ID条件
+        if warehouseId:
+            where_clauses.append("warehouseId=%s")
+            params.append(warehouseId)
+        
+        # 构建WHERE子句
+        if where_clauses:
+            sql += " WHERE " + " AND ".join(where_clauses)
+        
         sql += " ORDER BY createTime DESC LIMIT %s OFFSET %s"
         params.extend([limit, offset])
         
