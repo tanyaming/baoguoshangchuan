@@ -24,13 +24,17 @@ app = Flask(__name__)
 @app.route('/api/packages', methods=['GET'])
 def api_get_packages():
     """
-    查询包裹单数据，支持分页和简单条件过滤。
+    查询包裹单数据（优化版），只返回包裹ID、商品数量和货道号数组。
     参数：
       - limit: 每页条数，默认20
       - offset: 偏移量，默认0
-      - routeJobStatus: 包裹单履约状态，默认0待发货  4已发货
+      - routeJobStatus: 包裹单履约状态，默认WAIT_VENDOR_SEND
       - warehouseId: 仓库id，默认空
       - 其他字段作为过滤条件，如storeNo、packageId等
+    返回：
+      - packageId: 包裹ID  
+      - totalQty: 包裹中的商品总数量
+      - laneNumbers: 货道号数组
     """
     limit = int(request.args.get('limit', 20))
     offset = int(request.args.get('offset', 0))
@@ -46,13 +50,29 @@ def api_get_packages():
         value = request.args.get(field)
         if value:
             filters[field] = value
+    
     # 建议添加参数验证
     if limit <= 0 or limit > 1000:  # 防止过大的查询
         limit = 20
     if offset < 0:
         offset = 0
-    packages, total_count = get_packages_from_db(limit=limit, offset=offset, filters=filters,routeJobStatus=routeJobStatus,warehouseId=warehouseId)
-    return jsonify({"success": True, "data": packages, "total": total_count, "limit": limit, "offset": offset})
+    
+    # 使用优化的查询函数
+    packages, total_count = get_packages_from_db(
+        limit=limit, 
+        offset=offset, 
+        filters=filters,
+        routeJobStatus=routeJobStatus,
+        warehouseId=warehouseId
+    )
+    
+    return jsonify({
+        "success": True, 
+        "data": packages, 
+        "total": total_count, 
+        "limit": limit, 
+        "offset": offset
+    })
 
 
 @app.route('/api/package_detail', methods=['GET'])
@@ -63,32 +83,39 @@ def api_package_detail():
     返回：包裹详情 + orders_detail（订单详情列表）
     优化：接口返回的orders字段为对象数组
     """
-    package_id = request.args.get('packageId')
-    if not package_id:
-        return jsonify({"success": False, "msg": "缺少packageId参数"}), 400
-    package = get_package_by_id(package_id)
-    if not package:
-        return jsonify({"success": False, "msg": "未找到包裹单"}), 404
+    try:
+        package_id = request.args.get('packageId')
+        if not package_id:
+            return jsonify({"success": False, "msg": "缺少packageId参数"}), 400
+        
+        package = get_package_by_id(package_id)
+        if not package:
+            return jsonify({"success": False, "msg": "未找到包裹单"}), 404
 
-    # 解析orders字段，确保为对象数组
-    orders = package.get('orders', [])
-    orders_obj_list = []
-    sub_order_ids = []
+        # 解析orders字段，确保为对象数组
+        orders = package.get('orders', [])
+        orders_obj_list = []
+        sub_order_ids = []
 
-    for item in orders:
-        if isinstance(item, dict) and 'subOrderId' in item:
-            orders_obj_list.append(item)
-            sub_order_ids.append(item['subOrderId'])
-        elif isinstance(item, str):
-            # 兼容orders为字符串数组的情况，转为对象
-            orders_obj_list.append({'subOrderId': item})
-            sub_order_ids.append(item)
+        for item in orders:
+            if isinstance(item, dict) and 'subOrderId' in item:
+                orders_obj_list.append(item)
+                sub_order_ids.append(item['subOrderId'])
+            elif isinstance(item, str):
+                # 兼容orders为字符串数组的情况，转为对象
+                orders_obj_list.append({'subOrderId': item})
+                sub_order_ids.append(item)
 
-    # 查询订单详情
-    orders_detail = get_orders_by_suborder_ids(sub_order_ids)
-    package['orders'] = orders_obj_list  # 优化：返回对象数组
-    package['orders_detail'] = orders_detail
-    return jsonify({"success": True, "data": package})
+        # 查询订单详情
+        orders_detail = get_orders_by_suborder_ids(sub_order_ids)
+        package['orders'] = orders_obj_list  # 优化：返回对象数组
+        package['orders_detail'] = orders_detail
+        
+        return jsonify({"success": True, "data": package})
+        
+    except Exception as e:
+        logging.error(f"package_detail接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 @app.route('/api/login', methods=['POST'])
 def api_login():
