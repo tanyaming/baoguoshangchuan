@@ -24,6 +24,7 @@ def clean_order(order):
             logging.info(f"字段 {k} 清洗前: {order[k]} | 清洗后: {cleaned[k]}")
     return cleaned
 
+
 def save_orders_to_db(orders: List[Dict]):
     if not orders:
         logging.info("无订单需要保存。")
@@ -38,7 +39,123 @@ def save_orders_to_db(orders: List[Dict]):
         saved_count = 0
         for order in orders:
             cleaned_order = clean_order(order)
+
+            # 🔥 新增：根据itemNo查询producttab表获取商品信息
+            item_no = cleaned_order.get('itemNo')
+            if item_no:
+                try:
+                    # 🔍 调试1: 检查producttab表是否存在
+                    cursor.execute("SHOW TABLES LIKE 'producttab'")
+                    table_exists = cursor.fetchall()
+                    print(f"+++++++++++++producttab表存在检查: {table_exists}")
+                    
+                    if not table_exists:
+                        print("❌ producttab表不存在!")
+                        # 列出所有相关表
+                        cursor.execute("SHOW TABLES LIKE '%product%'")
+                        similar_tables = cursor.fetchall()
+                        print(f"+++++++++++++相似表名: {similar_tables}")
+                    else:
+                        # 🔍 调试2: 检查表结构
+                        cursor.execute("DESCRIBE producttab")
+                        table_structure = cursor.fetchall()
+                        print(f"+++++++++++++producttab表结构: {table_structure}")
+                        
+                        # 🔍 调试3: 检查表中的数据样本
+                        cursor.execute("SELECT * FROM producttab LIMIT 3")
+                        sample_data = cursor.fetchall()
+                        print(f"+++++++++++++producttab样本数据: {sample_data}")
+                        
+                        # 🔍 调试4: 检查itemNo字段的数据
+                        cursor.execute("SELECT DISTINCT itemNo FROM producttab LIMIT 5")
+                        sample_itemno = cursor.fetchall()
+                        print(f"+++++++++++++producttab中的itemNo样本: {sample_itemno}")
+                        
+                        # 🔍 调试5: 尝试不同的查询方式
+                        
+                        # 方式1: 原始查询
+                        cursor.execute("""
+                            SELECT sku, product_base_code, lane_number, size 
+                            FROM producttab 
+                            WHERE itemNo = %s 
+                            LIMIT 1
+                        """, (item_no,))
+                        product_info = cursor.fetchone()
+                        
+                        if not product_info:
+                            # 方式2: 模糊查询
+                            cursor.execute("""
+                                SELECT sku, product_base_code, lane_number, size, itemNo
+                                FROM producttab 
+                                WHERE itemNo LIKE %s 
+                                LIMIT 3
+                            """, (f'%{item_no}%',))
+                            fuzzy_results = cursor.fetchall()
+                            print(f"+++++++++++++方式2模糊查询结果: {fuzzy_results}")
+                            
+                            # 方式3: 检查数据类型是否匹配
+                            cursor.execute("""
+                                SELECT sku, product_base_code, lane_number, size, itemNo
+                                FROM producttab 
+                                WHERE CAST(itemNo AS CHAR) = %s 
+                                LIMIT 1
+                            """, (str(item_no),))
+                            cast_result = cursor.fetchone()
+                            print(f"+++++++++++++方式3类型转换查询结果: {cast_result}")
+                            
+                            # 方式4: 检查是否有空格或特殊字符
+                            cursor.execute("""
+                                SELECT sku, product_base_code, lane_number, size, itemNo, 
+                                       CHAR_LENGTH(itemNo) as len, 
+                                       HEX(itemNo) as hex_value
+                                FROM producttab 
+                                WHERE TRIM(itemNo) = %s 
+                                LIMIT 1
+                            """, (str(item_no).strip(),))
+                            trim_result = cursor.fetchone()
+                            print(f"+++++++++++++方式4去空格查询结果: {trim_result}")
+                    
+                    # 如果有查询结果，使用它
+                    if product_info:
+                        # 将查询到的商品信息添加到订单数据中
+                        cleaned_order['sku'] = product_info[0] or ''
+                        cleaned_order['product_base_code'] = product_info[1] or ''
+                        cleaned_order['lane_number'] = product_info[2] or ''
+                        cleaned_order['size'] = product_info[3] or ''
+                        
+                        print(f"+++++++++++++商品信息设置成功: sku={product_info[0]}")
+                        logging.info(f"商品信息查询成功: itemNo={item_no}, sku={product_info[0]}")
+                    else:
+                        # 如果没找到商品信息，设置默认值
+                        cleaned_order['sku'] = cleaned_order.get('sku', '')
+                        cleaned_order['product_base_code'] = ''
+                        cleaned_order['lane_number'] = '未分配'
+                        cleaned_order['size'] = ''
+                        
+                        print(f"+++++++++++++未找到商品信息，使用默认值")
+                        logging.warning(f"未找到商品信息: itemNo={item_no}")
+                        
+                except Exception as e:
+                    # 查询失败时设置默认值
+                    cleaned_order['sku'] = cleaned_order.get('sku', '')
+                    cleaned_order['product_base_code'] = ''
+                    cleaned_order['lane_number'] = ''
+                    cleaned_order['size'] = ''
+                    
+                    print(f"+++++++++++++查询异常: {e}")
+                    logging.error(f"查询商品信息失败: itemNo={item_no}, 错误: {e}")
+            else:
+                print("+++++++++++++itemNo为空，跳过商品信息查询")
+                # 如果没有itemNo，设置默认值
+                cleaned_order['sku'] = cleaned_order.get('sku', '')
+                cleaned_order['product_base_code'] = ''
+                cleaned_order['lane_number'] = ''
+                cleaned_order['size'] = ''
+            
             try:
+                print("+++++++++++++cleaned_order", cleaned_order)
+                
+                # �� 修复：去掉最后的反引号，改为普通括号
                 cursor.execute(
                     """
                     REPLACE INTO orders (
@@ -46,13 +163,13 @@ def save_orders_to_db(orders: List[Dict]):
                         storeNo, storeName, skuContent, isRxDrug, qty, billOfLading, deliveryTime, totalSubOrderAmt, price,
                         storeAmt, platformAmt, settlementAmt, totalStoreAmt, totalPlatformAmt, totalSettlementAmt, ticketBearerAmt,
                         parkId, parkName, warehouseId, warehouseName, status, statusDesc, packageType, packageTypeDesc, groupTag,
-                        accountDate, salesUnitsQty, firstCategoryId, firstCategoryName
+                        accountDate, salesUnitsQty, firstCategoryId, firstCategoryName, sku, product_base_code, lane_number, size
                     ) VALUES (
                         %(orderId)s, %(subOrderId)s, %(vendorCode)s, %(vendorName)s, %(orderDate)s, %(skuSn)s, %(itemNo)s, %(productName)s, %(receiver)s, %(phone)s,
                         %(storeNo)s, %(storeName)s, %(skuContent)s, %(isRxDrug)s, %(qty)s, %(billOfLading)s, %(deliveryTime)s, %(totalSubOrderAmt)s, %(price)s,
                         %(storeAmt)s, %(platformAmt)s, %(settlementAmt)s, %(totalStoreAmt)s, %(totalPlatformAmt)s, %(totalSettlementAmt)s, %(ticketBearerAmt)s,
                         %(parkId)s, %(parkName)s, %(warehouseId)s, %(warehouseName)s, %(status)s, %(statusDesc)s, %(packageType)s, %(packageTypeDesc)s, %(groupTag)s,
-                        %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s
+                        %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s, %(sku)s, %(product_base_code)s, %(lane_number)s, %(size)s
                     )
                     """,
                     cleaned_order
@@ -263,57 +380,6 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                     products = cursor.fetchall()
                     print("+++++++++++++查询到的数据：",products)
                    
-
-
-                    # if not products:
-                    #     # 方式2: 检查表结构，尝试其他可能的字段
-                    #     cursor.execute("DESCRIBE orders_with_products")
-                    #     columns = cursor.fetchall()
-                    #     field_names = [col['Field'] for col in columns]
-                        
-                    #     # 尝试其他可能的关联字段
-                    #     possible_fields = ['subOrderId', 'orderId', 'orderNo', 'sub_order_id']
-                    #     for field in possible_fields:
-                    #         if field in field_names and field != 'subOrderId':
-                    #             try:
-                    #                 products_sql = f"""
-                    #                     SELECT subOrderId, qty, 货道号 
-                    #                     FROM orders_with_products 
-                    #                     WHERE {field} IN ({format_strings})
-                    #                 """
-                    #                 cursor.execute(products_sql, tuple(sub_order_ids))
-                    #                 products = cursor.fetchall()
-                    #                 if products:
-                    #                     logging.info(f"使用字段 {field} 查询到 {len(products)} 条数据")
-                    #                     break
-                    #             except Exception:
-                    #                 continue
-                        
-                    #     # 方式3: 数字类型转换查询（已禁用，因为存在数据匹配问题）
-                    #     if False:  # 禁用此查询方式
-                    #         try:
-                    #             numeric_ids = []
-                    #             for sid in sub_order_ids:
-                    #                 try:
-                    #                     numeric_ids.append(int(sid))
-                    #                 except:
-                    #                     numeric_ids.append(sid)
-                                
-                    #             # 重新生成格式字符串，因为可能ID数量不同
-                    #             numeric_format_strings = ','.join(['%s'] * len(numeric_ids))
-                    #             products_sql = f"""
-                    #                 SELECT subOrderId, qty, 货道号 
-                    #                 FROM orders_with_products 
-                    #                 WHERE subOrderId IN ({numeric_format_strings})
-                    #             """
-                                
-                    #             cursor.execute(products_sql, tuple(numeric_ids))
-                    #             products = cursor.fetchall()
-                    #             if products:
-                    #                 logging.info(f"使用数字类型查询到 {len(products)} 条数据")
-                    #         except Exception as e:
-                    #             logging.warning(f"数字类型查询失败: {e}")
-                    
                     # 处理查询结果
                     for product in products:
                         # 累加qty字段
