@@ -112,7 +112,9 @@ def api_package_detail():
         orders_detail = get_orders_by_suborder_ids(sub_order_ids)
         package['orders'] = orders_obj_list  # 优化：返回对象数组
         package['orders_detail'] = orders_detail
-        
+
+        print("+++++++***************************************************+++++++package_detail:",package)
+
         return jsonify({"success": True, "data": package})
         
     except Exception as e:

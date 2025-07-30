@@ -22,9 +22,24 @@ def gen_sign(sha256: str, secret_key: str) -> str:
     to_sign = sha256 + secret_key
     return hashlib.md5(to_sign.encode('utf-8')).hexdigest()
 
+print(f"当前API_BASE_URL: {API_BASE_URL}")
+print(f"当前APPID: {APPID}")
+
+
+def get_api_config():
+    """动态获取API配置"""
+    load_dotenv()  # 每次调用时重新加载
+    return {
+        'API_BASE_URL': os.getenv('API_BASE_URL'),
+        'APPID': os.getenv('APPID'),
+        'SECRET_KEY': os.getenv('SECRET_KEY')
+    }
+
 # 查询订单
 def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
-    API_URL = f"{API_BASE_URL}/vendor/orders/query"
+
+    config = get_api_config() 
+    API_URL = f"{config['API_BASE_URL']}/vendor/orders/query"
     all_orders = []
     scroll_id = None
     print("++++appID:",APPID)
