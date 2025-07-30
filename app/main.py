@@ -24,17 +24,17 @@ app = Flask(__name__)
 @app.route('/api/packages', methods=['GET'])
 def api_get_packages():
     """
-    查询包裹单数据（优化版），只返回包裹ID、商品数量和货道号数组。
+    查询包裹单数据，支持分页和简单条件过滤。
     参数：
       - limit: 每页条数，默认20
       - offset: 偏移量，默认0
       - routeJobStatus: 包裹单履约状态，默认WAIT_VENDOR_SEND
       - warehouseId: 仓库id，默认空
       - 其他字段作为过滤条件，如storeNo、packageId等
-    返回：
-      - packageId: 包裹ID  
-      - totalQty: 包裹中的商品总数量
-      - laneNumbers: 货道号数组
+    返回：包裹完整信息 + 商品数量统计和货道号信息
+      - 原有所有包裹字段（packageId, groupId, orders等）
+      - totalQty: 包裹中的商品总数量（新增）
+      - laneNumbers: 货道号数组（新增）
     """
     limit = int(request.args.get('limit', 20))
     offset = int(request.args.get('offset', 0))
@@ -65,6 +65,8 @@ def api_get_packages():
         routeJobStatus=routeJobStatus,
         warehouseId=warehouseId
     )
+    
+    print("++++++++++++++++++++pageages:",packages)
     
     return jsonify({
         "success": True, 

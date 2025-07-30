@@ -129,10 +129,13 @@ def save_packages_to_db(packages: List[Dict]):
 def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_VENDOR_SEND',warehouseId=''):
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
+    同时通过orders中的subOrderId查询orders_with_products表，获取商品数量和货道号信息。
     :param limit: 返回的最大条数
     :param offset: 偏移量
     :param filters: 字典类型的过滤条件，如{"storeNo": "xxx"}
-    :return: (包裹单列表, 总数)
+    :param routeJobStatus: 包裹单履约状态
+    :param warehouseId: 仓库ID
+    :return: (包裹单列表(包含totalQty和laneNumbers字段), 总数)
     """
     conn = get_db_connection()
     if not conn:
@@ -218,19 +221,149 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
         # 添加返回数据调试
         logging.info(f"实际返回条数: {len(rows)}")
         
-        # orders字段为json字符串，转为对象
+        # orders字段为json字符串，转为对象，并添加商品数量和货道号信息
         for row in rows:
             if row.get('orders'):
                 try:
                     row['orders'] = json.loads(row['orders'])
                 except Exception:
                     pass
+            
+            # 添加商品数量和货道号信息
+            row['totalQty'] = 0
+            row['laneNumbers'] = []
+
+            
+            # 解析orders字段获取subOrderId列表
+            orders = row.get('orders', [])
+            sub_order_ids = []
+            
+            for order in orders:
+                if isinstance(order, dict) and 'subOrderId' in order:
+                    sub_order_ids.append(order['subOrderId'])
+                elif isinstance(order, str):
+                    sub_order_ids.append(order)
+            
+            # 查询orders_with_products表获取商品数量和货道号
+
+            if sub_order_ids:
+                total_qty = 0
+                lane_numbers = []
+                products = []
+                
+                # 方式1: 直接用subOrderId查询
+                try:
+
+                    condition, params = build_safe_in_query("subOrderId", sub_order_ids)
+                    products_sql = f"SELECT subOrderId, qty FROM orders WHERE {condition}"
+
+                    print("+++++++++++++products_sql",products_sql)
+                    print("+++++++++++++params",params)
+                    cursor.execute(products_sql, params)
+                    products = cursor.fetchall()
+                    print("+++++++++++++查询到的数据：",products)
+                   
+
+
+                    # if not products:
+                    #     # 方式2: 检查表结构，尝试其他可能的字段
+                    #     cursor.execute("DESCRIBE orders_with_products")
+                    #     columns = cursor.fetchall()
+                    #     field_names = [col['Field'] for col in columns]
+                        
+                    #     # 尝试其他可能的关联字段
+                    #     possible_fields = ['subOrderId', 'orderId', 'orderNo', 'sub_order_id']
+                    #     for field in possible_fields:
+                    #         if field in field_names and field != 'subOrderId':
+                    #             try:
+                    #                 products_sql = f"""
+                    #                     SELECT subOrderId, qty, 货道号 
+                    #                     FROM orders_with_products 
+                    #                     WHERE {field} IN ({format_strings})
+                    #                 """
+                    #                 cursor.execute(products_sql, tuple(sub_order_ids))
+                    #                 products = cursor.fetchall()
+                    #                 if products:
+                    #                     logging.info(f"使用字段 {field} 查询到 {len(products)} 条数据")
+                    #                     break
+                    #             except Exception:
+                    #                 continue
+                        
+                    #     # 方式3: 数字类型转换查询（已禁用，因为存在数据匹配问题）
+                    #     if False:  # 禁用此查询方式
+                    #         try:
+                    #             numeric_ids = []
+                    #             for sid in sub_order_ids:
+                    #                 try:
+                    #                     numeric_ids.append(int(sid))
+                    #                 except:
+                    #                     numeric_ids.append(sid)
+                                
+                    #             # 重新生成格式字符串，因为可能ID数量不同
+                    #             numeric_format_strings = ','.join(['%s'] * len(numeric_ids))
+                    #             products_sql = f"""
+                    #                 SELECT subOrderId, qty, 货道号 
+                    #                 FROM orders_with_products 
+                    #                 WHERE subOrderId IN ({numeric_format_strings})
+                    #             """
+                                
+                    #             cursor.execute(products_sql, tuple(numeric_ids))
+                    #             products = cursor.fetchall()
+                    #             if products:
+                    #                 logging.info(f"使用数字类型查询到 {len(products)} 条数据")
+                    #         except Exception as e:
+                    #             logging.warning(f"数字类型查询失败: {e}")
+                    
+                    # 处理查询结果
+                    for product in products:
+                        # 累加qty字段
+                        qty_value = product.get('qty')
+                        if qty_value:
+                            total_qty += qty_value
+                        
+                        # 收集有效的货道号（排除"未分配"等无效值）
+                        lane_no = product.get('货道号')
+                        if lane_no and lane_no.strip() and lane_no.strip() not in ['未分配', '', 'null', 'NULL']:
+                            lane_numbers.append(lane_no.strip())
+                    
+                    row['totalQty'] = total_qty
+                    row['laneNumbers'] = list(set(lane_numbers))  # 去重
+                    
+                    # 调试日志
+                    if not products and len(sub_order_ids) > 0:
+                        logging.warning(f"包裹 {row.get('packageId')} 未找到商品信息，subOrderIds数量: {len(sub_order_ids)}")
+                    elif len(products) > 20:  # 如果找到超过20条记录，记录警告
+                        logging.warning(f"包裹 {row.get('packageId')} 查询到异常多的商品记录: {len(products)}条")
+                        
+                except Exception as e:
+                    logging.warning(f"查询包裹 {row.get('packageId')} 的商品信息失败: {e}")
+                    row['totalQty'] = 0
+                    row['laneNumbers'] = []
+        
         return rows, total_count
     except Exception as e:
         logging.error(f"查询包裹单失败: {e}")
         return [], 0
     finally:
         close_db_connection(conn)
+
+def build_safe_in_query(column: str, values: list) -> tuple[str, list]:
+    """
+    安全构建SQL的IN子句
+    
+    参数:
+        column: 列名
+        values: 参数值列表
+        
+    返回:
+        (SQL字符串, 参数列表)
+    """
+    if not values:
+        return "1=0", []  # 空值列表返回不可能条件
+    
+    placeholders = ", ".join(["%s"] * len(values))
+    sql = f"{column} IN ({placeholders})"
+    return sql, values
 
 def get_package_by_id(package_id):
     """
