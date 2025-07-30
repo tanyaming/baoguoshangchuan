@@ -47,8 +47,6 @@ def save_orders_to_db(orders: List[Dict]):
                     # 🔍 调试1: 检查producttab表是否存在
                     cursor.execute("SHOW TABLES LIKE 'producttab'")
                     table_exists = cursor.fetchall()
-                    print(f"+++++++++++++producttab表存在检查: {table_exists}")
-                    
                     if not table_exists:
                         print("❌ producttab表不存在!")
                         # 列出所有相关表
@@ -372,7 +370,7 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                 try:
 
                     condition, params = build_safe_in_query("subOrderId", sub_order_ids)
-                    products_sql = f"SELECT subOrderId, qty FROM orders WHERE {condition}"
+                    products_sql = f"SELECT subOrderId, qty,lane_number FROM orders WHERE {condition}"
 
                     print("+++++++++++++products_sql",products_sql)
                     print("+++++++++++++params",params)
@@ -388,8 +386,8 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                             total_qty += qty_value
                         
                         # 收集有效的货道号（排除"未分配"等无效值）
-                        lane_no = product.get('货道号')
-                        if lane_no and lane_no.strip() and lane_no.strip() not in ['未分配', '', 'null', 'NULL']:
+                        lane_no = product.get('lane_number')
+                        if lane_no and lane_no.strip() and lane_no.strip() not in ['', '', 'null', 'NULL']:
                             lane_numbers.append(lane_no.strip())
                     
                     row['totalQty'] = total_qty
