@@ -376,7 +376,7 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                     print("+++++++++++++params",params)
                     cursor.execute(products_sql, params)
                     products = cursor.fetchall()
-                    print("+++++++++++++查询到的数据：",products)
+                    print("+++++++++++++查询到的数据：", products)
                    
                     # 处理查询结果
                     for product in products:
