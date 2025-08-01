@@ -42,7 +42,11 @@ def create_orders_table(cursor):
             accountDate DATE,
             salesUnitsQty INT,
             firstCategoryId INT,
-            firstCategoryName VARCHAR(128)
+            firstCategoryName VARCHAR(128),
+            sku VARCHAR(64),
+            product_base_code VARCHAR(64),
+            lane_number VARCHAR(64),
+            size VARCHAR(8)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     ''')
 
