@@ -243,6 +243,8 @@ def api_ship_package():
 
         # 返回结果
         if result.get('success'):
+            
+            update_package_data(package_ids)
             return jsonify({
                 "success": True,
                 "msg": "包裹发货成功",
@@ -394,19 +396,32 @@ def job():
                         continue
                     # 优先按packageId查询，其次按subOrderId查询
                     if package_ids:
-                        query_package_result = query_package(package_ids=package_ids)
-                      
-                        print(query_package_result)
-                        if query_package_result.get('success') and 'data' in query_package_result:#
-                            save_packages_to_db(query_package_result['data'])
-                        else:
-                            print("未能成功获取包裹单数据，返回内容：")
+                        update_package_data(package_ids)
+                        # query_package_result = query_package(package_ids=package_ids)
+                        # print(query_package_result)
+                        # if query_package_result.get('success') and 'data' in query_package_result:#
+                        #     save_packages_to_db(query_package_result['data'])
+                        # else:
+                        #     print("未能成功获取包裹单数据，返回内容：")
                     else: # 如果package_ids为空，则按合单号查询
                         print("package_ids为空，")
                         
 
             else: 
                 print("未能成功获取 packageId，返回内容：")
+    else:
+
+        print("orders为空，需要更新本地的包裹单数据")
+        pass            
+
+#更新包裹单数据
+def update_package_data(package_ids):
+    query_package_result = query_package(package_ids=package_ids)
+    if query_package_result.get('success') and 'data' in query_package_result:
+        save_packages_to_db(query_package_result['data'])
+    else:
+        print("未能成功获取包裹单数据，返回内容：")
+
 
 def clean_text(text):
     if not isinstance(text, str):
