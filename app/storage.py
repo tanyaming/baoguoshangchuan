@@ -527,9 +527,10 @@ def verify_user_login(account, password):
     finally:
         close_db_connection(conn) 
 
-def get_package_stats_by_date(start_time, end_time):
+def get_package_stats_by_date(warehouseId, start_time, end_time):
     """
-    根据日期范围查询包裹统计数据
+    根据日期范围和仓库ID查询包裹统计数据
+    :param warehouseId: 仓库ID，如果为空则查询所有仓库
     :param start_time: 开始时间 (datetime对象)
     :param end_time: 结束时间 (datetime对象)
     :return: 包含pending_count, shipped_count, total_count的字典
@@ -542,39 +543,53 @@ def get_package_stats_by_date(start_time, end_time):
     try:
         cursor = conn.cursor(dictionary=True)
         
-        # 查询指定日期范围内的包裹总数
-        total_sql = """
+        # 构建仓库条件
+        warehouse_condition = ""
+        warehouse_params = []
+        if warehouseId:
+            warehouse_condition = "AND warehouseId = %s"
+            warehouse_params = [warehouseId]
+        
+        # 查询指定仓库和日期范围内的包裹总数
+        total_sql = f"""
             SELECT COUNT(*) as total_count 
             FROM packages 
             WHERE DATE(createTime) BETWEEN %s AND %s
+            {warehouse_condition}
         """
-        cursor.execute(total_sql, (start_time.date(), end_time.date()))
+        total_params = [start_time.date(), end_time.date()] + warehouse_params
+        cursor.execute(total_sql, total_params)
         total_result = cursor.fetchone()
         total_count = total_result['total_count'] if total_result else 0
         
         # 查询待出库的包裹数量 (WAIT_VENDOR_SEND状态)
-        pending_sql = """
+        pending_sql = f"""
             SELECT COUNT(*) as pending_count 
             FROM packages 
             WHERE DATE(createTime) BETWEEN %s AND %s 
             AND routeJobStatus = 'WAIT_VENDOR_SEND'
+            {warehouse_condition}
         """
-        cursor.execute(pending_sql, (start_time.date(), end_time.date()))
+        pending_params = [start_time.date(), end_time.date()] + warehouse_params
+        cursor.execute(pending_sql, pending_params)
         pending_result = cursor.fetchone()
         pending_count = pending_result['pending_count'] if pending_result else 0
         
         # 查询已出库的包裹数量 (非WAIT_VENDOR_SEND状态)
-        shipped_sql = """
+        shipped_sql = f"""
             SELECT COUNT(*) as shipped_count 
             FROM packages 
             WHERE DATE(createTime) BETWEEN %s AND %s 
             AND routeJobStatus != 'WAIT_VENDOR_SEND'
+            {warehouse_condition}
         """
-        cursor.execute(shipped_sql, (start_time.date(), end_time.date()))
+        shipped_params = [start_time.date(), end_time.date()] + warehouse_params
+        cursor.execute(shipped_sql, shipped_params)
         shipped_result = cursor.fetchone()
         shipped_count = shipped_result['shipped_count'] if shipped_result else 0
         
-        logging.info(f"日期范围 {start_time.date()} 到 {end_time.date()} 的统计数据: "
+        warehouse_info = f"仓库ID={warehouseId}" if warehouseId else "所有仓库"
+        logging.info(f"日期范围 {start_time.date()} 到 {end_time.date()} ({warehouse_info}) 的统计数据: "
                     f"总数={total_count}, 待出库={pending_count}, 已出库={shipped_count}")
         
         return {

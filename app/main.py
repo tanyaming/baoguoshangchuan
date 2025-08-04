@@ -119,27 +119,45 @@ def api_get_packages():
         "offset": offset
     })
 
+#需要根据仓库来查询数据
 @app.route('/api/package_stats_today', methods=['GET'])
 def api_package_stats_today():
     """
     返回当日待出库的包裹数量，已出库的包裹数量，以及当日总包裹数
+    参数：
+      - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
+    返回：
+      - pending_count: 待出库包裹数量
+      - shipped_count: 已出库包裹数量  
+      - total_count: 总包裹数量
+      - warehouse_info: 仓库信息（如果指定了warehouseId）
     """
     try:
+        warehouseId = request.args.get('warehouseId', '')
         # 获取当天的起止时间
         now = datetime.now()
         start_of_day = datetime(now.year, now.month, now.day, 0, 0, 0)
         end_of_day = datetime(now.year, now.month, now.day, 23, 59, 59)
 
         # 调用get_package_stats_by_date函数获取统计数据
-        stats = get_package_stats_by_date(start_of_day, end_of_day)
+        stats = get_package_stats_by_date(warehouseId, start_of_day, end_of_day)
 
+        response_data = {
+            "pending_count": stats.get('pending_count', 0),
+            "shipped_count": stats.get('shipped_count', 0),
+            "total_count": stats.get('total_count', 0)
+        }
+        
+        # 如果指定了仓库ID，添加仓库信息
+        if warehouseId:
+            response_data["warehouse_info"] = {
+                "warehouseId": warehouseId,
+                "query_date": now.strftime('%Y-%m-%d')
+            }
+        
         return jsonify({
             "success": True,
-            "data": {
-                "pending_count": stats.get('pending_count', 0),
-                "shipped_count": stats.get('shipped_count', 0),
-                "total_count": stats.get('total_count', 0)
-            }
+            "data": response_data
         })
     except Exception as e:
         logging.error(f"package_stats_today接口异常: {e}")
