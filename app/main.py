@@ -2,12 +2,12 @@ import time
 import schedule
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
+    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date
     from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 except ImportError:
     # 当直接运行时使用绝对导入
     from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login
+    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date
     from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
 from datetime import datetime, timedelta
@@ -19,6 +19,49 @@ import threading
 
 
 app = Flask(__name__)
+
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    """
+    用户登录接口
+    请求参数：
+      - account: 用户账号
+      - password: 用户密码
+    返回：用户信息（账号、密码、用户名）
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+        
+        account = data.get('account')
+        password = data.get('password')
+        
+        # 参数验证
+        if not account or not password:
+            return jsonify({"success": False, "msg": "账号和密码不能为空"}), 400
+        
+        # 验证用户登录
+        user = verify_user_login(account, password)
+        
+        if user:
+            return jsonify({
+                "success": True, 
+                "msg": "登录成功",
+                "data": {
+                    "account": user['account'],
+                    "password": user['password'],
+                    "username": user['username']
+                }
+            })
+        else:
+            return jsonify({"success": False, "msg": "账号密码不存在联系供应商核实账号密码信息"}), 401
+            
+    except Exception as e:
+        logging.error(f"登录接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
 
 # 路由注
 @app.route('/api/packages', methods=['GET'])
@@ -76,6 +119,32 @@ def api_get_packages():
         "offset": offset
     })
 
+@app.route('/api/package_stats_today', methods=['GET'])
+def api_package_stats_today():
+    """
+    返回当日待出库的包裹数量，已出库的包裹数量，以及当日总包裹数
+    """
+    try:
+        # 获取当天的起止时间
+        now = datetime.now()
+        start_of_day = datetime(now.year, now.month, now.day, 0, 0, 0)
+        end_of_day = datetime(now.year, now.month, now.day, 23, 59, 59)
+
+        # 调用get_package_stats_by_date函数获取统计数据
+        stats = get_package_stats_by_date(start_of_day, end_of_day)
+
+        return jsonify({
+            "success": True,
+            "data": {
+                "pending_count": stats.get('pending_count', 0),
+                "shipped_count": stats.get('shipped_count', 0),
+                "total_count": stats.get('total_count', 0)
+            }
+        })
+    except Exception as e:
+        logging.error(f"package_stats_today接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
 
 @app.route('/api/package_detail', methods=['GET'])
 def api_package_detail():
@@ -119,48 +188,6 @@ def api_package_detail():
         
     except Exception as e:
         logging.error(f"package_detail接口异常: {e}")
-        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
-
-@app.route('/api/login', methods=['POST'])
-def api_login():
-    """
-    用户登录接口
-    请求参数：
-      - account: 用户账号
-      - password: 用户密码
-    返回：用户信息（账号、密码、用户名）
-    """
-    try:
-        # 获取请求参数
-        data = request.get_json()
-        if not data:
-            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
-        
-        account = data.get('account')
-        password = data.get('password')
-        
-        # 参数验证
-        if not account or not password:
-            return jsonify({"success": False, "msg": "账号和密码不能为空"}), 400
-        
-        # 验证用户登录
-        user = verify_user_login(account, password)
-        
-        if user:
-            return jsonify({
-                "success": True, 
-                "msg": "登录成功",
-                "data": {
-                    "account": user['account'],
-                    "password": user['password'],
-                    "username": user['username']
-                }
-            })
-        else:
-            return jsonify({"success": False, "msg": "账号密码不存在联系供应商核实账号密码信息"}), 401
-            
-    except Exception as e:
-        logging.error(f"登录接口异常: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 

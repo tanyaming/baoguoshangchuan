@@ -526,3 +526,65 @@ def verify_user_login(account, password):
         return None
     finally:
         close_db_connection(conn) 
+
+def get_package_stats_by_date(start_time, end_time):
+    """
+    根据日期范围查询包裹统计数据
+    :param start_time: 开始时间 (datetime对象)
+    :param end_time: 结束时间 (datetime对象)
+    :return: 包含pending_count, shipped_count, total_count的字典
+    """
+    conn = get_db_connection()
+    if not conn:
+        logging.error("无法连接数据库，无法查询包裹统计数据。")
+        return {'pending_count': 0, 'shipped_count': 0, 'total_count': 0}
+    
+    try:
+        cursor = conn.cursor(dictionary=True)
+        
+        # 查询指定日期范围内的包裹总数
+        total_sql = """
+            SELECT COUNT(*) as total_count 
+            FROM packages 
+            WHERE DATE(createTime) BETWEEN %s AND %s
+        """
+        cursor.execute(total_sql, (start_time.date(), end_time.date()))
+        total_result = cursor.fetchone()
+        total_count = total_result['total_count'] if total_result else 0
+        
+        # 查询待出库的包裹数量 (WAIT_VENDOR_SEND状态)
+        pending_sql = """
+            SELECT COUNT(*) as pending_count 
+            FROM packages 
+            WHERE DATE(createTime) BETWEEN %s AND %s 
+            AND routeJobStatus = 'WAIT_VENDOR_SEND'
+        """
+        cursor.execute(pending_sql, (start_time.date(), end_time.date()))
+        pending_result = cursor.fetchone()
+        pending_count = pending_result['pending_count'] if pending_result else 0
+        
+        # 查询已出库的包裹数量 (非WAIT_VENDOR_SEND状态)
+        shipped_sql = """
+            SELECT COUNT(*) as shipped_count 
+            FROM packages 
+            WHERE DATE(createTime) BETWEEN %s AND %s 
+            AND routeJobStatus != 'WAIT_VENDOR_SEND'
+        """
+        cursor.execute(shipped_sql, (start_time.date(), end_time.date()))
+        shipped_result = cursor.fetchone()
+        shipped_count = shipped_result['shipped_count'] if shipped_result else 0
+        
+        logging.info(f"日期范围 {start_time.date()} 到 {end_time.date()} 的统计数据: "
+                    f"总数={total_count}, 待出库={pending_count}, 已出库={shipped_count}")
+        
+        return {
+            'pending_count': pending_count,
+            'shipped_count': shipped_count,
+            'total_count': total_count
+        }
+        
+    except Exception as e:
+        logging.error(f"查询包裹统计数据失败: {e}")
+        return {'pending_count': 0, 'shipped_count': 0, 'total_count': 0}
+    finally:
+        close_db_connection(conn) 
