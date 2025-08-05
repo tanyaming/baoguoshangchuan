@@ -385,22 +385,21 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                         if qty_value:
                             total_qty += qty_value
                         
+                     
                         # 收集有效的货道号（排除"未分配"等无效值）
                         lane_no = product.get('lane_number')
                         if lane_no and lane_no.strip() and lane_no.strip() not in ['', '', 'null', 'NULL']:
                             lane_numbers.append(lane_no.strip())
                     
                     row['totalQty'] = total_qty
-                    # 修改这里：将货道号首字符合并成一个字符串
-                    unique_lane_initials = list(set([lane[0] for lane in lane_numbers if lane and lane[0].isalpha()]))
-                    unique_lane_initials.sort()
-                    row['laneNumbers'] = ''.join(unique_lane_initials)  # 合并为字符串
+                    row['laneNumbers'] = list(set(lane_numbers))  # 去重
                     
                     # 调试日志
                     if not products and len(sub_order_ids) > 0:
                         logging.warning(f"包裹 {row.get('packageId')} 未找到商品信息，subOrderIds数量: {len(sub_order_ids)}")
                     elif len(products) > 20:  # 如果找到超过20条记录，记录警告
                         logging.warning(f"包裹 {row.get('packageId')} 查询到异常多的商品记录: {len(products)}条")
+                        
                 except Exception as e:
                     logging.warning(f"查询包裹 {row.get('packageId')} 的商品信息失败: {e}")
                     row['totalQty'] = 0
@@ -633,8 +632,6 @@ def get_all_lane_numbers(warehouse_id=''):
         cursor.execute(packages_sql, warehouse_params)
         packages = cursor.fetchall()
         
-        logging.info(f"查询到 {len(packages)} 个包裹单，仓库ID: {warehouse_id}")
-        
         lane_combinations = []
         
         for pkg in packages:
@@ -653,46 +650,33 @@ def get_all_lane_numbers(warehouse_id=''):
                 elif isinstance(order, str):
                     sub_order_ids.append(order)
             
-            logging.info(f"包裹 {pkg['packageId']} 包含 {len(sub_order_ids)} 个订单")
-            
             # 查询这些订单的货道号，仅查询status=0的订单
             if sub_order_ids:
                 condition, params = build_safe_in_query("subOrderId", sub_order_ids)
-                # 优化：在查询orders表时直接应用warehouseId条件
-                if warehouse_id:
-                    products_sql = f"SELECT lane_number FROM orders WHERE {condition} AND status = 0 AND warehouseId = %s"
-                    params.append(warehouse_id)
-                else:
-                    products_sql = f"SELECT lane_number FROM orders WHERE {condition} AND status = 0"
-                cursor.execute(products_sql, params)
+                products_sql = f"SELECT lane_number FROM orders WHERE {condition} AND status = 0 {warehouse_condition}"  # 添加status=0条件
+                # 合并仓库参数
+                all_params = params + warehouse_params
+                cursor.execute(products_sql, all_params)
                 products = cursor.fetchall()
-                
-                logging.info(f"查询到 {len(products)} 个订单记录")
                 
                 # 收集有效的货道号首字母
                 lane_initials = []
                 for product in products:
                     lane_no = product.get('lane_number')
-                    logging.info(f"货道号: {lane_no}")
                     if lane_no and lane_no.strip() and lane_no.strip() not in ['', '', 'null', 'NULL', '未分配']:
                         initial = lane_no.strip()[0]
                         if initial.isalpha():
                             lane_initials.append(initial)
-                
-                logging.info(f"提取到的有效货道号首字母: {lane_initials}")
                 
                 # 去重并排序
                 unique_initials = sorted(list(set(lane_initials)))
                 
                 # 合并为字符串
                 if unique_initials:
-                    combination = ''.join(unique_initials)
-                    lane_combinations.append(combination)
-                    logging.info(f"生成货道号组合: {combination}")
+                    lane_combinations.append(''.join(unique_initials))
         
         # 去重并排序
         lane_combinations = sorted(list(set(lane_combinations)))
-        logging.info(f"最终返回的货道号组合: {lane_combinations}")
         
         return lane_combinations
     except Exception as e:
