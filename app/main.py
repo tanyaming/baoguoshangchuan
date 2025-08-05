@@ -15,8 +15,7 @@ import os
 import re
 from flask import Flask, request, jsonify
 import threading
-
-
+from storage import get_all_lane_numbers  # 添加导入
 
 app = Flask(__name__)
 
@@ -62,6 +61,25 @@ def api_login():
         logging.error(f"登录接口异常: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
+#返回有商品的货道号
+@app.route('/api/lane_numbers', methods=['GET'])
+def get_lane_numbers():
+    """
+    获取所有有包裹单的货道号
+    参数:
+      - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
+    返回：货道号列表
+    """ 
+    try:
+        # 获取warehouseId参数
+        warehouse_id = request.args.get('warehouseId', '')
+        
+        # 调用修改后的函数，传递warehouseId参数
+        lane_numbers = get_all_lane_numbers(warehouse_id)
+        return jsonify({"success": True, "data": lane_numbers})
+    except Exception as e:
+        logging.error(f"获取货道号接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 # 路由注
 @app.route('/api/packages', methods=['GET'])
@@ -255,7 +273,6 @@ def api_print_waybill():
     except Exception as e:
         logging.error(f"打印面单接口异常: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
-
 
 @app.route('/api/ship_package', methods=['POST'])
 def api_ship_package():
@@ -511,3 +528,4 @@ if __name__ == "__main__":
 
     # 启动定时任务主循环
     main()
+
