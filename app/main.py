@@ -91,6 +91,7 @@ def api_get_packages():
       - offset: 偏移量，默认0
       - routeJobStatus: 包裹单履约状态，默认WAIT_VENDOR_SEND
       - warehouseId: 仓库id，默认空
+      - laneNumbers: 货道号筛选，支持多字母前缀如"A"、"AB"、"ABX"等，默认空
       - 其他字段作为过滤条件，如storeNo、packageId等
     返回：包裹完整信息 + 商品数量统计和货道号信息
       - 原有所有包裹字段（packageId, groupId, orders等）
@@ -101,6 +102,7 @@ def api_get_packages():
     offset = int(request.args.get('offset', 0))
     routeJobStatus = request.args.get('routeJobStatus', 'WAIT_VENDOR_SEND')
     warehouseId = request.args.get('warehouseId', '')
+    laneNumbers = request.args.get('laneNumbers', '')
 
     # 支持的过滤字段
     filter_fields = [
@@ -124,7 +126,8 @@ def api_get_packages():
         offset=offset, 
         filters=filters,
         routeJobStatus=routeJobStatus,
-        warehouseId=warehouseId
+        warehouseId=warehouseId,
+        laneNumbers=laneNumbers
     )
     
     print("++++++++++++++++++++pageages:",packages)

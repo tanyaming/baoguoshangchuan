@@ -241,7 +241,7 @@ def save_packages_to_db(packages: List[Dict]):
 
 
 #开发接口给安卓原生应用调用
-def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_VENDOR_SEND',warehouseId=''):
+def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_VENDOR_SEND',warehouseId='',laneNumbers=''):
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
     同时通过orders中的subOrderId查询orders_with_products表，获取商品数量和货道号信息。
@@ -250,6 +250,7 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
     :param filters: 字典类型的过滤条件，如{"storeNo": "xxx"}
     :param routeJobStatus: 包裹单履约状态
     :param warehouseId: 仓库ID
+    :param laneNumbers: 货道号筛选条件，支持多字母前缀如"A"、"AB"、"ABX"等
     :return: (包裹单列表(包含totalQty和laneNumbers字段), 总数)
     """
     conn = get_db_connection()
@@ -404,6 +405,33 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                     logging.warning(f"查询包裹 {row.get('packageId')} 的商品信息失败: {e}")
                     row['totalQty'] = 0
                     row['laneNumbers'] = []
+        
+        # 根据laneNumbers参数筛选包裹单
+        if laneNumbers and laneNumbers.strip():
+            filtered_rows = []
+            lane_prefixes = list(laneNumbers.strip().upper())  # 将输入字符串拆分为字母数组
+            
+            for row in rows:
+                lane_numbers = row.get('laneNumbers', [])
+                # 检查包裹的任意一个货道号是否以指定的字母开头
+                has_matching_lane = False
+                for lane_number in lane_numbers:
+                    if lane_number and isinstance(lane_number, str):
+                        lane_upper = lane_number.strip().upper()
+                        # 检查货道号是否以任意一个指定字母开头
+                        for prefix in lane_prefixes:
+                            if lane_upper.startswith(prefix):
+                                has_matching_lane = True
+                                break
+                        if has_matching_lane:
+                            break
+                
+                if has_matching_lane:
+                    filtered_rows.append(row)
+            
+            # 更新总数和返回数据
+            rows = filtered_rows
+            total_count = len(filtered_rows)
         
         return rows, total_count
     except Exception as e:
