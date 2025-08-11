@@ -38,21 +38,17 @@ fi
 # 函数：启动 Web 服务
 start_web() {
     echo -e "${GREEN}启动 Web 服务 (Gunicorn)...${NC}"
-    cd app
-    gunicorn --config ../gunicorn.conf.py wsgi:application &
+    gunicorn --config gunicorn.conf.py app.wsgi:application &
     WEB_PID=$!
     echo "Web 服务 PID: $WEB_PID"
-    cd ..
 }
 
 # 函数：启动定时任务服务
 start_scheduler() {
     echo -e "${GREEN}启动定时任务服务...${NC}"
-    cd app
-    python3 scheduler.py &
+    python3 app/scheduler.py &
     SCHEDULER_PID=$!
     echo "定时任务服务 PID: $SCHEDULER_PID"
-    cd ..
 }
 
 # 函数：停止服务

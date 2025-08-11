@@ -37,7 +37,7 @@ def get_api_config():
 def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
 
     config = get_api_config() 
-    API_URL = f"{config["API_BASE_URL"]}/vendor/orders/query"
+    API_URL = API_BASE_URL + "/vendor/orders/query"
     all_orders = []
     scroll_id = None
     print("++++appID:",APPID)
