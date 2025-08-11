@@ -91,7 +91,11 @@ def api_get_packages():
       - offset: 偏移量，默认0
       - routeJobStatus: 包裹单履约状态，默认WAIT_VENDOR_SEND
       - warehouseId: 仓库id，默认空
-      - laneNumbers: 货道号筛选，支持多字母前缀如"A"、"AB"、"ABX"等，默认空
+      - laneNumbers: 货道号精确匹配筛选，每个字母代表一种商品的货道号前缀
+                    例如：
+                    "A" -> 包裹中只有A开头货道号的商品（1种商品）
+                    "AB" -> 包裹中有A开头和B开头货道号的商品（恰好2种商品）
+                    "ABX" -> 包裹中有A、B、X开头货道号的商品（恰好3种商品）
       - 其他字段作为过滤条件，如storeNo、packageId等
     返回：包裹完整信息 + 商品数量统计和货道号信息
       - 原有所有包裹字段（packageId, groupId, orders等）
@@ -144,24 +148,25 @@ def api_get_packages():
 @app.route('/api/package_stats_today', methods=['GET'])
 def api_package_stats_today():
     """
-    返回当日待出库的包裹数量，已出库的包裹数量，以及当日总包裹数
+    返回包裹统计数据
+    新业务规则：
+    - 待出库：数据库中所有待出库状态的包裹数量（不限日期）
+    - 已出库：数据库中所有已出库状态的包裹数量（不限日期）
+    - 总包裹数：待出库 + 已出库
+
     参数：
       - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
     返回：
-      - pending_count: 待出库包裹数量
-      - shipped_count: 已出库包裹数量  
-      - total_count: 总包裹数量
+      - pending_count: 待出库包裹数量（所有WAIT_VENDOR_SEND状态的包裹）
+      - shipped_count: 已出库包裹数量（所有非WAIT_VENDOR_SEND状态的包裹）
+      - total_count: 总包裹数量（pending_count + shipped_count）
       - warehouse_info: 仓库信息（如果指定了warehouseId）
     """
     try:
         warehouseId = request.args.get('warehouseId', '')
-        # 获取当天的起止时间
-        now = datetime.now()
-        start_of_day = datetime(now.year, now.month, now.day, 0, 0, 0)
-        end_of_day = datetime(now.year, now.month, now.day, 23, 59, 59)
 
-        # 调用get_package_stats_by_date函数获取统计数据
-        stats = get_package_stats_by_date(warehouseId, start_of_day, end_of_day)
+        # 调用get_package_stats_by_date函数获取统计数据（不再传递日期参数）
+        stats = get_package_stats_by_date(warehouseId)
 
         response_data = {
             "pending_count": stats.get('pending_count', 0),
@@ -173,7 +178,7 @@ def api_package_stats_today():
         if warehouseId:
             response_data["warehouse_info"] = {
                 "warehouseId": warehouseId,
-                "query_date": now.strftime('%Y-%m-%d')
+                "query_scope": "全部包裹（不限日期）"
             }
         
         return jsonify({

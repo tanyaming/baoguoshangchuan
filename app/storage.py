@@ -244,13 +244,18 @@ def save_packages_to_db(packages: List[Dict]):
 def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_VENDOR_SEND',warehouseId='',laneNumbers=''):
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
-    同时通过orders中的subOrderId查询orders_with_products表，获取商品数量和货道号信息。
+    同时通过orders中的subOrderId查询orders表，获取商品数量和货道号信息。
+
     :param limit: 返回的最大条数
     :param offset: 偏移量
     :param filters: 字典类型的过滤条件，如{"storeNo": "xxx"}
     :param routeJobStatus: 包裹单履约状态
     :param warehouseId: 仓库ID
-    :param laneNumbers: 货道号筛选条件，支持多字母前缀如"A"、"AB"、"ABX"等
+    :param laneNumbers: 货道号精确匹配条件，每个字母代表一种商品的货道号前缀
+                       例如：
+                       - "A": 包裹中只有A开头货道号的商品
+                       - "AB": 包裹中有A开头和B开头货道号的商品（恰好2种）
+                       - "ABX": 包裹中有A开头、B开头、X开头货道号的商品（恰好3种）
     :return: (包裹单列表(包含totalQty和laneNumbers字段), 总数)
     """
     conn = get_db_connection()
@@ -259,84 +264,150 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
         return [], 0
     try:
         cursor = conn.cursor(dictionary=True)
-        
-        # 先查询总数
-        count_sql = "SELECT COUNT(*) as total FROM packages"
-        count_params = []
-        where_clauses = []
-        
+
+        # 构建基础WHERE条件
+        base_where_clauses = []
+        base_params = []
+
         # 添加过滤条件
         if filters:
             for k, v in filters.items():
-                where_clauses.append(f"{k}=%s")
-                count_params.append(v)
-        
+                base_where_clauses.append(f"p.{k}=%s")
+                base_params.append(v)
+
         # 添加订单状态条件
         if routeJobStatus:
-            where_clauses.append("routeJobStatus=%s")
-            count_params.append(routeJobStatus)
+            base_where_clauses.append("p.routeJobStatus=%s")
+            base_params.append(routeJobStatus)
 
         # 添加仓库ID条件
         if warehouseId:
-            where_clauses.append("warehouseId=%s")
-            count_params.append(warehouseId)
-        
-        # 构建WHERE子句
-        if where_clauses:
-            count_sql += " WHERE " + " AND ".join(where_clauses)
-        
-        cursor.execute(count_sql, count_params)
-        total_count = cursor.fetchone()['total']
-        
+            base_where_clauses.append("p.warehouseId=%s")
+            base_params.append(warehouseId)
+
+        # 当有货道号筛选时，需要先获取符合条件的packageId列表
+        if laneNumbers and laneNumbers.strip():
+            # 解析货道号前缀要求：每个字母代表一种商品的货道号前缀
+            # 例如："A" -> 只有A开头的货道号，"AB" -> 有A开头和B开头的货道号
+            required_prefixes = list(laneNumbers.strip().upper())
+            logging.info(f"货道号筛选条件: 需要包含 {len(required_prefixes)} 种货道号前缀: {required_prefixes}")
+
+            # 第一步：查询所有符合基础条件的包裹（不分页）
+            base_sql = "SELECT packageId, orders FROM packages"
+            if base_where_clauses:
+                base_sql += " WHERE " + " AND ".join([clause.replace("p.", "") for clause in base_where_clauses])
+                cursor.execute(base_sql, base_params)
+            else:
+                cursor.execute(base_sql)
+
+            all_packages = cursor.fetchall()
+
+            # 第二步：在应用层筛选符合货道号条件的包裹
+            filtered_package_ids = []
+
+            for package in all_packages:
+                package_id = package['packageId']
+                orders_json = package.get('orders', '[]')
+
+                try:
+                    orders = json.loads(orders_json) if isinstance(orders_json, str) else orders_json
+                    if not isinstance(orders, list):
+                        continue
+
+                    # 获取所有subOrderId
+                    sub_order_ids = []
+                    for order in orders:
+                        if isinstance(order, dict) and 'subOrderId' in order:
+                            sub_order_ids.append(order['subOrderId'])
+
+                    if sub_order_ids:
+                        # 查询这些订单的货道号
+                        condition, query_params = build_safe_in_query("subOrderId", sub_order_ids)
+                        lane_sql = f"SELECT DISTINCT lane_number FROM orders WHERE {condition} AND lane_number IS NOT NULL AND lane_number != ''"
+                        cursor.execute(lane_sql, query_params)
+                        lane_rows = cursor.fetchall()
+
+                        # 收集包裹中所有有效的货道号前缀
+                        package_lane_prefixes = set()
+                        for lane_row in lane_rows:
+                            lane_number = lane_row.get('lane_number', '')
+                            if lane_number and isinstance(lane_number, str):
+                                lane_upper = lane_number.strip().upper()
+                                if lane_upper and lane_upper not in ['NULL', 'NONE', '未分配']:
+                                    # 取货道号的第一个字符作为前缀
+                                    prefix = lane_upper[0] if lane_upper else ''
+                                    if prefix.isalpha():  # 确保是字母
+                                        package_lane_prefixes.add(prefix)
+
+                        # 检查是否精确匹配要求的货道号前缀组合
+                        required_prefixes_set = set(required_prefixes)
+                        if package_lane_prefixes == required_prefixes_set:
+                            filtered_package_ids.append(package_id)
+                            logging.debug(f"包裹 {package_id} 匹配货道号条件: {package_lane_prefixes}")
+                        else:
+                            logging.debug(f"包裹 {package_id} 不匹配货道号条件: 实际={package_lane_prefixes}, 要求={required_prefixes_set}")
+
+                except Exception as e:
+                    logging.warning(f"处理包裹 {package_id} 的货道号筛选时出错: {e}")
+                    continue
+
+            total_count = len(filtered_package_ids)
+
+            # 第三步：基于筛选后的packageId进行分页查询
+            if filtered_package_ids:
+                # 对packageId列表进行分页
+                start_idx = offset
+                end_idx = offset + limit
+                paged_package_ids = filtered_package_ids[start_idx:end_idx]
+
+                if paged_package_ids:
+                    package_id_condition, package_id_params = build_safe_in_query("packageId", paged_package_ids)
+                    sql = f"SELECT * FROM packages WHERE {package_id_condition} ORDER BY createTime DESC"
+                    params = package_id_params
+                else:
+                    return [], total_count
+            else:
+                return [], 0
+        else:
+            # 没有货道号筛选时，使用简单查询
+            count_sql = "SELECT COUNT(*) as total FROM packages"
+            sql = "SELECT * FROM packages"
+
+            # 添加WHERE条件
+            if base_where_clauses:
+                where_clause = " WHERE " + " AND ".join([clause.replace("p.", "") for clause in base_where_clauses])
+                count_sql += where_clause
+                sql += where_clause
+
+            # 执行总数查询
+            cursor.execute(count_sql, base_params)
+            total_count = cursor.fetchone()['total']
+
+            # 执行分页查询
+            sql += " ORDER BY createTime DESC LIMIT %s OFFSET %s"
+            params = base_params + [limit, offset]
+
         # 调试：查询所有数据的routeJobStatus
         cursor.execute("SELECT DISTINCT routeJobStatus, COUNT(*) as count FROM packages GROUP BY routeJobStatus")
         all_status = cursor.fetchall()
         logging.info(f"数据库中所有routeJobStatus值: {all_status}")
-        
+
         # 调试：查询包含VENDOR的所有状态
         cursor.execute("SELECT packageId, routeJobStatus FROM packages WHERE routeJobStatus LIKE '%VENDOR%'")
         vendor_rows = cursor.fetchall()
         logging.info(f"包含VENDOR的记录: {vendor_rows}")
-        
-        # 查询分页数据
-        sql = "SELECT * FROM packages"
-        params = []
-        where_clauses = []
-        
-        # 添加过滤条件
-        if filters:
-            for k, v in filters.items():
-                where_clauses.append(f"{k}=%s")
-                params.append(v)
-        
-        # 添加订单状态条件
-        if routeJobStatus:
-            where_clauses.append("routeJobStatus=%s")
-            params.append(routeJobStatus)
 
-        # 添加仓库ID条件
-        if warehouseId:
-            where_clauses.append("warehouseId=%s")
-            params.append(warehouseId)
-        
-        # 构建WHERE子句
-        if where_clauses:
-            sql += " WHERE " + " AND ".join(where_clauses)
-        
-        sql += " ORDER BY createTime DESC LIMIT %s OFFSET %s"
-        params.extend([limit, offset])
-        
         # 添加调试日志
         logging.info(f"执行SQL: {sql}")
         logging.info(f"参数: {params}")
         logging.info(f"总数: {total_count}")
-        
+
         cursor.execute(sql, params)
         rows = cursor.fetchall()
-        
+
         # 添加返回数据调试
         logging.info(f"实际返回条数: {len(rows)}")
-        
+
         # orders字段为json字符串，转为对象，并添加商品数量和货道号信息
         for row in rows:
             if row.get('orders'):
@@ -344,95 +415,65 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                     row['orders'] = json.loads(row['orders'])
                 except Exception:
                     pass
-            
+
             # 添加商品数量和货道号信息
             row['totalQty'] = 0
             row['laneNumbers'] = []
 
-            
+
             # 解析orders字段获取subOrderId列表
             orders = row.get('orders', [])
             sub_order_ids = []
-            
+
             for order in orders:
                 if isinstance(order, dict) and 'subOrderId' in order:
                     sub_order_ids.append(order['subOrderId'])
                 elif isinstance(order, str):
                     sub_order_ids.append(order)
-            
-            # 查询orders_with_products表获取商品数量和货道号
 
+            # 查询orders表获取商品数量和货道号
             if sub_order_ids:
                 total_qty = 0
                 lane_numbers = []
                 products = []
-                
-                # 方式1: 直接用subOrderId查询
-                try:
 
-                    condition, params = build_safe_in_query("subOrderId", sub_order_ids)
-                    products_sql = f"SELECT subOrderId, qty,lane_number FROM orders WHERE {condition}"
+                # 直接用subOrderId查询
+                try:
+                    condition, query_params = build_safe_in_query("subOrderId", sub_order_ids)
+                    products_sql = f"SELECT subOrderId, qty, lane_number FROM orders WHERE {condition}"
 
                     print("+++++++++++++products_sql",products_sql)
-                    print("+++++++++++++params",params)
-                    cursor.execute(products_sql, params)
+                    print("+++++++++++++params",query_params)
+                    cursor.execute(products_sql, query_params)
                     products = cursor.fetchall()
                     print("+++++++++++++查询到的数据：", products)
-                   
+
                     # 处理查询结果
                     for product in products:
                         # 累加qty字段
                         qty_value = product.get('qty')
                         if qty_value:
                             total_qty += qty_value
-                        
-                     
+
                         # 收集有效的货道号（排除"未分配"等无效值）
                         lane_no = product.get('lane_number')
                         if lane_no and lane_no.strip() and lane_no.strip() not in ['', '', 'null', 'NULL']:
                             lane_numbers.append(lane_no.strip())
-                    
+
                     row['totalQty'] = total_qty
                     row['laneNumbers'] = list(set(lane_numbers))  # 去重
-                    
+
                     # 调试日志
                     if not products and len(sub_order_ids) > 0:
                         logging.warning(f"包裹 {row.get('packageId')} 未找到商品信息，subOrderIds数量: {len(sub_order_ids)}")
                     elif len(products) > 20:  # 如果找到超过20条记录，记录警告
                         logging.warning(f"包裹 {row.get('packageId')} 查询到异常多的商品记录: {len(products)}条")
-                        
+
                 except Exception as e:
                     logging.warning(f"查询包裹 {row.get('packageId')} 的商品信息失败: {e}")
                     row['totalQty'] = 0
                     row['laneNumbers'] = []
-        
-        # 根据laneNumbers参数筛选包裹单
-        if laneNumbers and laneNumbers.strip():
-            filtered_rows = []
-            lane_prefixes = list(laneNumbers.strip().upper())  # 将输入字符串拆分为字母数组
-            
-            for row in rows:
-                lane_numbers = row.get('laneNumbers', [])
-                # 检查包裹的任意一个货道号是否以指定的字母开头
-                has_matching_lane = False
-                for lane_number in lane_numbers:
-                    if lane_number and isinstance(lane_number, str):
-                        lane_upper = lane_number.strip().upper()
-                        # 检查货道号是否以任意一个指定字母开头
-                        for prefix in lane_prefixes:
-                            if lane_upper.startswith(prefix):
-                                has_matching_lane = True
-                                break
-                        if has_matching_lane:
-                            break
-                
-                if has_matching_lane:
-                    filtered_rows.append(row)
-            
-            # 更新总数和返回数据
-            rows = filtered_rows
-            total_count = len(filtered_rows)
-        
+
         return rows, total_count
     except Exception as e:
         logging.error(f"查询包裹单失败: {e}")
@@ -556,77 +597,71 @@ def verify_user_login(account, password):
     finally:
         close_db_connection(conn) 
 
-def get_package_stats_by_date(warehouseId, start_time, end_time):
+def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     """
-    根据日期范围和仓库ID查询包裹统计数据
+    查询包裹统计数据
+    新业务规则：
+    - 待出库：数据库中所有待出库状态的包裹数量（不限日期）
+    - 已出库：数据库中所有已出库状态的包裹数量（不限日期）
+    - 总包裹数：待出库 + 已出库
+
     :param warehouseId: 仓库ID，如果为空则查询所有仓库
-    :param start_time: 开始时间 (datetime对象)
-    :param end_time: 结束时间 (datetime对象)
+    :param start_time: 开始时间 (datetime对象) - 保留参数以兼容旧调用，但不再使用
+    :param end_time: 结束时间 (datetime对象) - 保留参数以兼容旧调用，但不再使用
     :return: 包含pending_count, shipped_count, total_count的字典
     """
     conn = get_db_connection()
     if not conn:
         logging.error("无法连接数据库，无法查询包裹统计数据。")
         return {'pending_count': 0, 'shipped_count': 0, 'total_count': 0}
-    
+
     try:
         cursor = conn.cursor(dictionary=True)
-        
+
         # 构建仓库条件
         warehouse_condition = ""
         warehouse_params = []
         if warehouseId:
-            warehouse_condition = "AND warehouseId = %s"
+            warehouse_condition = "WHERE warehouseId = %s"
             warehouse_params = [warehouseId]
-        
-        # 查询指定仓库和日期范围内的包裹总数
-        total_sql = f"""
-            SELECT COUNT(*) as total_count 
-            FROM packages 
-            WHERE DATE(createTime) BETWEEN %s AND %s
-            {warehouse_condition}
-        """
-        total_params = [start_time.date(), end_time.date()] + warehouse_params
-        cursor.execute(total_sql, total_params)
-        total_result = cursor.fetchone()
-        total_count = total_result['total_count'] if total_result else 0
-        
+
         # 查询待出库的包裹数量 (WAIT_VENDOR_SEND状态)
         pending_sql = f"""
-            SELECT COUNT(*) as pending_count 
-            FROM packages 
-            WHERE DATE(createTime) BETWEEN %s AND %s 
-            AND routeJobStatus = 'WAIT_VENDOR_SEND'
+            SELECT COUNT(*) as pending_count
+            FROM packages
             {warehouse_condition}
+            {'AND' if warehouse_condition else 'WHERE'} routeJobStatus = %s
         """
-        pending_params = [start_time.date(), end_time.date()] + warehouse_params
+        pending_params = warehouse_params + ['WAIT_VENDOR_SEND']
         cursor.execute(pending_sql, pending_params)
         pending_result = cursor.fetchone()
         pending_count = pending_result['pending_count'] if pending_result else 0
-        
+
         # 查询已出库的包裹数量 (非WAIT_VENDOR_SEND状态)
         shipped_sql = f"""
-            SELECT COUNT(*) as shipped_count 
-            FROM packages 
-            WHERE DATE(createTime) BETWEEN %s AND %s 
-            AND routeJobStatus != 'WAIT_VENDOR_SEND'
+            SELECT COUNT(*) as shipped_count
+            FROM packages
             {warehouse_condition}
+            {'AND' if warehouse_condition else 'WHERE'} routeJobStatus != %s
         """
-        shipped_params = [start_time.date(), end_time.date()] + warehouse_params
+        shipped_params = warehouse_params + ['WAIT_VENDOR_SEND']
         cursor.execute(shipped_sql, shipped_params)
         shipped_result = cursor.fetchone()
         shipped_count = shipped_result['shipped_count'] if shipped_result else 0
-        
+
+        # 总包裹数 = 待出库 + 已出库
+        total_count = pending_count + shipped_count
+
         warehouse_info = f"仓库ID={warehouseId}" if warehouseId else "所有仓库"
-        logging.info(f"日期范围 {start_time.date()} 到 {end_time.date()} ({warehouse_info}) 的统计数据: "
+        logging.info(f"包裹统计数据 ({warehouse_info}): "
                     f"总数={total_count}, 待出库={pending_count}, 已出库={shipped_count}")
-        
+
         return {
             'pending_count': pending_count,
             'shipped_count': shipped_count,
             'total_count': total_count
         }
-        
+
     except Exception as e:
         logging.error(f"查询包裹统计数据失败: {e}")
         return {'pending_count': 0, 'shipped_count': 0, 'total_count': 0}
