@@ -1,15 +1,16 @@
 import os
 from typing import Optional
 import mysql.connector
+from config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
 from mysql.connector import pooling, Error
 
-# 创建数据库连接池
+# # 创建数据库连接池
 DB_CONFIG = {
-    "host":"116.234.62.184",
-    "port": 59506,
-    "user": "root",
-    "password": "root2",
-    "database": "orderTabs",
+    "host":DB_HOST,
+    "port": DB_PORT,
+    "user": DB_USER,
+    "password": DB_PASSWORD,
+    "database": DB_NAME,
     "connect_timeout": 10,
     "autocommit": True
 }

@@ -327,10 +327,6 @@ def api_ship_package():
         logging.error(f"包裹发货接口异常: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
-@app.route('/health', methods=['GET'])
-def health_check():
-    """健康检查接口"""
-    return jsonify({"status": "healthy", "service": "web-api"})
 
 # WSGI 应用对象，供 Gunicorn 使用
 application = app
