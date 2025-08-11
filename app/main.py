@@ -524,11 +524,26 @@ def start_flask():
     app.run(host="0.0.0.0", port=59999, debug=False, use_reloader=False)
 
 if __name__ == "__main__":
-    # 启动 Flask 服务线程
-    flask_thread = threading.Thread(target=start_flask)
-    flask_thread.daemon = True
-    flask_thread.start()
+    import sys
 
-    # 启动定时任务主循环
-    main()
+    # 检查启动模式
+    if len(sys.argv) > 1 and sys.argv[1] == "scheduler":
+        # 仅启动定时任务
+        print("启动定时任务模式...")
+        main()
+    elif len(sys.argv) > 1 and sys.argv[1] == "web":
+        # 仅启动 Web 服务（适合 Gunicorn）
+        print("启动 Web 服务模式...")
+        # 不启动定时任务，仅提供 Flask app
+        pass
+    else:
+        # 默认模式：同时启动（开发环境）
+        print("启动混合模式（开发环境）...")
+        # 启动 Flask 服务线程
+        flask_thread = threading.Thread(target=start_flask)
+        flask_thread.daemon = True
+        flask_thread.start()
+
+        # 启动定时任务主循环
+        main()
 

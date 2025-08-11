@@ -1,0 +1,61 @@
+version: '3.8'
+
+services:
+  # Web API 服务
+  web:
+    build: .
+    container_name: getxsorder_web
+    ports:
+      - "59999:59999"
+    environment:
+      - PYTHONPATH=/app
+    volumes:
+      - ./logs:/app/logs
+      - ./.env:/app/.env
+    command: ["./start_services.sh", "web"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:59999/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # 定时任务服务
+  scheduler:
+    build: .
+    container_name: getxsorder_scheduler
+    environment:
+      - PYTHONPATH=/app
+    volumes:
+      - ./logs:/app/logs
+      - ./.env:/app/.env
+      - ./last_fetch_time.txt:/app/last_fetch_time.txt
+    command: ["./start_services.sh", "scheduler"]
+    restart: unless-stopped
+    depends_on:
+      - web
+
+  # 可选：Nginx 反向代理（生产环境推荐）
+  nginx:
+    image: nginx:alpine
+    container_name: getxsorder_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./logs:/var/log/nginx
+    depends_on:
+      - web
+    restart: unless-stopped
+    profiles:
+      - production
+
+volumes:
+  logs:
+    driver: local
+
+networks:
+  default:
+    name: getxsorder_network

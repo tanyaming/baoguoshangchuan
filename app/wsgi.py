@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""
+WSGI 入口文件 - 专门用于 Gunicorn 部署
+仅包含 Flask Web 服务，不包含定时任务
+"""
+
+import logging
+from flask import Flask, request, jsonify
+from datetime import datetime
+
+try:
+    from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
+    from .storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db, 
+                         get_package_by_id, get_orders_by_suborder_ids, verify_user_login, 
+                         get_package_stats_by_date, get_all_lane_numbers)
+    from .utils import setup_logging
+except ImportError:
+    # 当直接运行时使用绝对导入
+    from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
+    from storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db, 
+                        get_package_by_id, get_orders_by_suborder_ids, verify_user_login, 
+                        get_package_stats_by_date, get_all_lane_numbers)
+    from utils import setup_logging
+
+# 初始化 Flask 应用
+app = Flask(__name__)
+
+# 设置日志
+setup_logging()
+
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    """
+    用户登录接口
+    请求参数：
+      - account: 用户账号
+      - password: 用户密码
+    返回：用户信息（账号、密码、用户名）
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+        
+        account = data.get('account')
+        password = data.get('password')
+        
+        # 参数验证
+        if not account or not password:
+            return jsonify({"success": False, "msg": "账号和密码不能为空"}), 400
+        
+        # 验证用户登录
+        user = verify_user_login(account, password)
+        
+        if user:
+            return jsonify({
+                "success": True, 
+                "msg": "登录成功",
+                "data": {
+                    "account": user['account'],
+                    "password": user['password'],
+                    "username": user['username']
+                }
+            })
+        else:
+            return jsonify({"success": False, "msg": "账号密码不存在联系供应商核实账号密码信息"}), 401
+            
+    except Exception as e:
+        logging.error(f"登录接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+@app.route('/api/lane_numbers', methods=['GET'])
+def get_lane_numbers():
+    """
+    获取所有有包裹单的货道号
+    参数:
+      - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
+    返回：货道号列表
+    """ 
+    try:
+        # 获取warehouseId参数
+        warehouse_id = request.args.get('warehouseId', '')
+        
+        # 调用修改后的函数，传递warehouseId参数
+        lane_numbers = get_all_lane_numbers(warehouse_id)
+        return jsonify({"success": True, "data": lane_numbers})
+    except Exception as e:
+        logging.error(f"获取货道号接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+@app.route('/api/packages', methods=['GET'])
+def api_get_packages():
+    """
+    查询包裹单数据，支持分页和简单条件过滤。
+    参数：
+      - limit: 每页条数，默认20
+      - offset: 偏移量，默认0
+      - routeJobStatus: 包裹单履约状态，默认WAIT_VENDOR_SEND
+      - warehouseId: 仓库id，默认空
+      - laneNumbers: 货道号筛选，支持多字母前缀如"A"、"AB"、"ABX"等，默认空
+      - 其他字段作为过滤条件，如storeNo、packageId等
+    返回：包裹完整信息 + 商品数量统计和货道号信息
+      - 原有所有包裹字段（packageId, groupId, orders等）
+      - totalQty: 包裹中的商品总数量（新增）
+      - laneNumbers: 货道号数组（新增）
+    """
+    limit = int(request.args.get('limit', 20))
+    offset = int(request.args.get('offset', 0))
+    routeJobStatus = request.args.get('routeJobStatus', 'WAIT_VENDOR_SEND')
+    warehouseId = request.args.get('warehouseId', '')
+    laneNumbers = request.args.get('laneNumbers', '')
+
+    # 支持的过滤字段
+    filter_fields = [
+        'packageId', 'groupId', 'parkId', 'warehouseId', 'stationCode', 'storeNo', 'preAssembleCode', 'packageType', 'routeJobStatus'
+    ]
+    filters = {}
+    for field in filter_fields:
+        value = request.args.get(field)
+        if value:
+            filters[field] = value
+    
+    # 建议添加参数验证
+    if limit <= 0 or limit > 1000:  # 防止过大的查询
+        limit = 20
+    if offset < 0:
+        offset = 0
+    
+    # 使用优化的查询函数
+    packages, total_count = get_packages_from_db(
+        limit=limit, 
+        offset=offset, 
+        filters=filters,
+        routeJobStatus=routeJobStatus,
+        warehouseId=warehouseId,
+        laneNumbers=laneNumbers
+    )
+    
+    return jsonify({
+        "success": True, 
+        "data": packages, 
+        "total": total_count, 
+        "limit": limit, 
+        "offset": offset
+    })
+
+@app.route('/api/package_stats_today', methods=['GET'])
+def api_package_stats_today():
+    """
+    返回当日待出库的包裹数量，已出库的包裹数量，以及当日总包裹数
+    参数：
+      - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
+    返回：
+      - pending_count: 待出库包裹数量
+      - shipped_count: 已出库包裹数量  
+      - total_count: 总包裹数量
+      - warehouse_info: 仓库信息（如果指定了warehouseId）
+    """
+    try:
+        warehouseId = request.args.get('warehouseId', '')
+        # 获取当天的起止时间
+        now = datetime.now()
+        start_of_day = datetime(now.year, now.month, now.day, 0, 0, 0)
+        end_of_day = datetime(now.year, now.month, now.day, 23, 59, 59)
+
+        # 调用get_package_stats_by_date函数获取统计数据
+        stats = get_package_stats_by_date(warehouseId, start_of_day, end_of_day)
+
+        response_data = {
+            "pending_count": stats.get('pending_count', 0),
+            "shipped_count": stats.get('shipped_count', 0),
+            "total_count": stats.get('total_count', 0)
+        }
+        
+        # 如果指定了仓库ID，添加仓库信息
+        if warehouseId:
+            response_data["warehouse_info"] = {
+                "warehouseId": warehouseId,
+                "query_date": now.strftime('%Y-%m-%d')
+            }
+        
+        return jsonify({
+            "success": True,
+            "data": response_data
+        })
+    except Exception as e:
+        logging.error(f"package_stats_today接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+@app.route('/api/package_detail', methods=['GET'])
+def api_package_detail():
+    """
+    查询单个包裹详情，并返回解析后的订单详情列表。
+    参数：packageId
+    返回：包裹详情 + orders_detail（订单详情列表）
+    优化：接口返回的orders字段为对象数组
+    """
+    try:
+        package_id = request.args.get('packageId')
+        if not package_id:
+            return jsonify({"success": False, "msg": "缺少packageId参数"}), 400
+        
+        package = get_package_by_id(package_id)
+        if not package:
+            return jsonify({"success": False, "msg": "未找到包裹单"}), 404
+
+        # 解析orders字段，确保为对象数组
+        orders = package.get('orders', [])
+        orders_obj_list = []
+        sub_order_ids = []
+
+        for item in orders:
+            if isinstance(item, dict) and 'subOrderId' in item:
+                orders_obj_list.append(item)
+                sub_order_ids.append(item['subOrderId'])
+            elif isinstance(item, str):
+                # 兼容orders为字符串数组的情况，转为对象
+                orders_obj_list.append({'subOrderId': item})
+                sub_order_ids.append(item)
+
+        # 查询订单详情
+        orders_detail = get_orders_by_suborder_ids(sub_order_ids)
+        package['orders'] = orders_obj_list  # 优化：返回对象数组
+        package['orders_detail'] = orders_detail
+
+        return jsonify({"success": True, "data": package})
+        
+    except Exception as e:
+        logging.error(f"package_detail接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+@app.route('/api/print_waybill', methods=['POST'])
+def api_print_waybill():
+    """
+    打印面单接口
+    请求参数：
+      - packageIds: 包裹号数组，如 ["ME123456", "ME789012"]
+    返回：打印面单的结果数据
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+
+        package_ids = data.get('packageIds')
+
+        # 参数验证
+        if not package_ids:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        if not isinstance(package_ids, list):
+            return jsonify({"success": False, "msg": "包裹号必须为数组格式"}), 400
+
+        if len(package_ids) == 0:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        # 调用print_waybill接口
+        result = print_waybill(package_ids)
+
+        # 返回结果
+        if result.get('success'):
+            return jsonify({
+                "success": True,
+                "msg": "打印面单成功",
+                "data": result.get('data', [])
+            })
+        else:
+            return jsonify({
+                "success": False,
+                "msg": result.get('message', '打印面单失败'),
+                "data": result.get('data', [])
+            })
+
+    except Exception as e:
+        logging.error(f"打印面单接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+@app.route('/api/ship_package', methods=['POST'])
+def api_ship_package():
+    """
+    包裹单发货接口
+    请求参数：
+      - packageIds: 包裹号数组，如 ["ME123456", "ME789012"]
+    返回：发货结果数据
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+
+        package_ids = data.get('packageIds')
+
+        # 参数验证
+        if not package_ids:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        if not isinstance(package_ids, list):
+            return jsonify({"success": False, "msg": "包裹号必须为数组格式"}), 400
+
+        if len(package_ids) == 0:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        # 调用ship_package接口
+        result = ship_package(package_ids)
+
+        # 返回结果
+        if result.get('success'):
+            # 这里需要导入 update_package_data 函数
+            from main import update_package_data
+            update_package_data(package_ids)
+            return jsonify({
+                "success": True,
+                "msg": "包裹发货成功",
+                "data": result.get('data', [])
+            })
+        else:
+            return jsonify({
+                "success": False,
+                "msg": result.get('message', '包裹发货失败'),
+                "data": result.get('data', [])
+            })
+
+    except Exception as e:
+        logging.error(f"包裹发货接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+@app.route('/health', methods=['GET'])
+def health_check():
+    """健康检查接口"""
+    return jsonify({"status": "healthy", "service": "web-api"})
+
+# WSGI 应用对象，供 Gunicorn 使用
+application = app
+
+if __name__ == "__main__":
+    # 开发环境直接运行
+    app.run(host="0.0.0.0", port=59999, debug=True)

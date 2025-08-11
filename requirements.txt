@@ -1,5 +1,6 @@
 requests
 mysql-connector-python
 python-dotenv
-schedule 
-flask 
+schedule
+flask
+gunicorn
