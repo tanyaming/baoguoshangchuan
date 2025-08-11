@@ -6,10 +6,8 @@ import json
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 load_dotenv()
+from config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME,API_BASE_URL,APPID,SECRET_KEY
 
-API_BASE_URL = os.getenv('API_BASE_URL')
-APPID = os.getenv('APPID')
-SECRET_KEY = os.getenv('SECRET_KEY')
 
 RETRY_COUNT = 3
 RETRY_DELAY = 5
@@ -30,16 +28,16 @@ def get_api_config():
     """动态获取API配置"""
     load_dotenv()  # 每次调用时重新加载
     return {
-        'API_BASE_URL': os.getenv('API_BASE_URL'),
-        'APPID': os.getenv('APPID'),
-        'SECRET_KEY': os.getenv('SECRET_KEY')
+        'API_BASE_URL':API_BASE_URL,
+        'APPID': APPID,
+        'SECRET_KEY':SECRET_KEY
     }
 
 # 查询订单
 def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
 
     config = get_api_config() 
-    API_URL = f"{config['API_BASE_URL']}/vendor/orders/query"
+    API_URL = f"{config["API_BASE_URL"]}/vendor/orders/query"
     all_orders = []
     scroll_id = None
     print("++++appID:",APPID)
