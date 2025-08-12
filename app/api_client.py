@@ -6,7 +6,11 @@ import json
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
 load_dotenv()
-from config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME,API_BASE_URL,APPID,SECRET_KEY
+try:
+    from .config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, API_BASE_URL, APPID, SECRET_KEY
+except ImportError:
+    # 当直接运行时使用绝对导入
+    from config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, API_BASE_URL, APPID, SECRET_KEY
 
 
 RETRY_COUNT = 3

@@ -29,6 +29,12 @@ python3 -c "import flask, mysql.connector, schedule, requests" 2>/dev/null || {
     exit 1
 }
 
+# 检查数据库连接
+echo -e "${YELLOW}检查数据库连接...${NC}"
+python3 test_db_connection.py || {
+    echo -e "${YELLOW}警告: 数据库连接失败，应用将在无数据库模式下运行${NC}"
+}
+
 # 检查 Gunicorn
 if ! command -v gunicorn &> /dev/null; then
     echo -e "${YELLOW}安装 Gunicorn...${NC}"
@@ -38,7 +44,15 @@ fi
 # 函数：启动 Web 服务
 start_web() {
     echo -e "${GREEN}启动 Web 服务 (Gunicorn)...${NC}"
-    gunicorn --config gunicorn.conf.py app.wsgi:application &
+
+    # 确保日志目录存在且有正确权限
+    mkdir -p logs
+    touch logs/gunicorn_access.log logs/gunicorn_error.log
+    chmod 666 logs/gunicorn_access.log logs/gunicorn_error.log 2>/dev/null || true
+
+    # 设置 PYTHONPATH 确保模块能正确导入
+    export PYTHONPATH=/app:$PYTHONPATH
+    gunicorn --config gunicorn.conf.py app.wsgi:app &
     WEB_PID=$!
     echo "Web 服务 PID: $WEB_PID"
 }
@@ -69,18 +83,24 @@ stop_services() {
 trap stop_services SIGINT SIGTERM
 
 # 解析命令行参数
+echo -e "${YELLOW}启动参数: ${1:-all}${NC}"
 case "${1:-all}" in
     "web")
+        echo -e "${GREEN}=== 仅启动 Web 服务模式 ===${NC}"
         start_web
         echo -e "${GREEN}Web 服务已启动，访问: http://localhost:59999${NC}"
+        echo -e "${YELLOW}注意: 定时任务服务未启动${NC}"
         wait $WEB_PID
         ;;
     "scheduler")
+        echo -e "${GREEN}=== 仅启动定时任务服务模式 ===${NC}"
         start_scheduler
         echo -e "${GREEN}定时任务服务已启动${NC}"
+        echo -e "${YELLOW}注意: Web 服务未启动${NC}"
         wait $SCHEDULER_PID
         ;;
     "all"|"")
+        echo -e "${GREEN}=== 启动所有服务模式 ===${NC}"
         start_web
         start_scheduler
         echo -e "${GREEN}所有服务已启动${NC}"
@@ -89,6 +109,7 @@ case "${1:-all}" in
         wait
         ;;
     "dev")
+        echo -e "${GREEN}=== 开发模式 ===${NC}"
         echo -e "${GREEN}启动开发模式...${NC}"
         cd app
         python3 main.py

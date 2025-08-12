@@ -2,12 +2,12 @@ import time
 import schedule
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date
+    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers
     from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 except ImportError:
     # 当直接运行时使用绝对导入
     from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date
+    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers
     from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
 import logging
 from datetime import datetime, timedelta
@@ -15,7 +15,6 @@ import os
 import re
 from flask import Flask, request, jsonify
 import threading
-from storage import get_all_lane_numbers  # 添加导入
 
 app = Flask(__name__)
 
