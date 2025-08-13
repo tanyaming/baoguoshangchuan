@@ -10,7 +10,7 @@ services:
     environment:
       - PYTHONPATH=/app
     volumes:
-      - ./logs:/app/logs
+      - app_logs:/app/logs
       - ./.env:/app/.env
     command: ["./start_services.sh", "web"]
     restart: unless-stopped
@@ -20,6 +20,11 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # 定时任务服务
   scheduler:
@@ -28,13 +33,18 @@ services:
     environment:
       - PYTHONPATH=/app
     volumes:
-      - ./logs:/app/logs
+      - app_logs:/app/logs
       - ./.env:/app/.env
       - ./last_fetch_time.txt:/app/last_fetch_time.txt
     command: ["./start_services.sh", "scheduler"]
     restart: unless-stopped
     depends_on:
       - web
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # 可选：Nginx 反向代理（生产环境推荐）
   nginx:
@@ -45,14 +55,31 @@ services:
       - "443:443"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./logs:/var/log/nginx
+      - nginx_logs:/var/log/nginx
     depends_on:
       - web
     restart: unless-stopped
     profiles:
       - production
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
+  app_logs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./logs
+  nginx_logs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./logs/nginx
   logs:
     driver: local
 
