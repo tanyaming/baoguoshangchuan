@@ -3,12 +3,12 @@ import schedule
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
     from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers
-    from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time
+    from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 except ImportError:
     # 当直接运行时使用绝对导入
     from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
     from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers
-    from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
+    from utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 import logging
 from datetime import datetime, timedelta
 import os
@@ -367,7 +367,7 @@ def create_hedan_group(orders,now)->list:
 # 业务逻辑函数
 def job():
 
-    now = datetime.now()
+    now = get_current_time()
     # 判断是否为每日23:01的强制执行
     if now.strftime('%H:%M') == '23:01':
         end_time = now.replace(second=0, microsecond=0)

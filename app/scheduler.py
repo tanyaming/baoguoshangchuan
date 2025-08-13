@@ -15,12 +15,15 @@ import json
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package
     from .storage import save_orders_to_db, save_packages_to_db
-    from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time
+    from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 except ImportError:
     # 当直接运行时使用绝对导入
+    import sys
+    import os
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)))
     from api_client import fetch_orders, create_package, ship_package, query_package
     from storage import save_orders_to_db, save_packages_to_db
-    from utils import setup_logging, get_last_fetch_time, set_last_fetch_time
+    from utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 
 def extract_package_numbers(input_string):
     """从输入字符串中提取包裹号并返回一个数组"""
@@ -78,7 +81,7 @@ def save_orders(orders):
 
 def job():
     """主要的定时任务逻辑"""
-    now = datetime.now()
+    now = get_current_time()
     # 判断是否为每日23:01的强制执行
     if now.strftime('%H:%M') == '23:01':
         end_time = now.replace(second=0, microsecond=0)
@@ -103,7 +106,7 @@ def job():
 
     # 合单分组创建
     if orders:
-        create_groups = create_hedan_group(orders, now)
+        create_groups = create_hedan_group(orders, now.replace(tzinfo=None))
         print("开始 创建合单分组")
         # 分批，每批最多20个group  
         BATCH_SIZE = 20

@@ -4,10 +4,15 @@ FROM python:3.9-slim
 # 设置工作目录
 WORKDIR /app
 
-# 安装系统依赖
+# 安装系统依赖和时区数据
 RUN apt-get update && apt-get install -y \
     gcc \
+    tzdata \
     && rm -rf /var/lib/apt/lists/*
+
+# 设置时区为中国标准时间
+ENV TZ=Asia/Shanghai
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 # 复制依赖文件
 COPY requirements.txt ./
@@ -23,8 +28,7 @@ COPY . .
 # 创建日志目录
 RUN mkdir -p logs
 
-# 复制启动脚本并设置权限
-COPY start_services.sh ./
+# 设置启动脚本权限
 RUN chmod +x start_services.sh
 
 # 暴露后端服务端口

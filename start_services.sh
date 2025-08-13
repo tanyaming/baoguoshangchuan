@@ -31,9 +31,13 @@ python3 -c "import flask, mysql.connector, schedule, requests" 2>/dev/null || {
 
 # 检查数据库连接
 echo -e "${YELLOW}检查数据库连接...${NC}"
-python3 test_db_connection.py || {
-    echo -e "${YELLOW}警告: 数据库连接失败，应用将在无数据库模式下运行${NC}"
-}
+if [ -f "test_db_connection.py" ]; then
+    python3 test_db_connection.py || {
+        echo -e "${YELLOW}警告: 数据库连接失败，应用将在无数据库模式下运行${NC}"
+    }
+else
+    echo -e "${YELLOW}警告: test_db_connection.py 文件不存在，跳过数据库连接测试${NC}"
+fi
 
 # 检查 Gunicorn
 if ! command -v gunicorn &> /dev/null; then
@@ -60,7 +64,11 @@ start_web() {
 # 函数：启动定时任务服务
 start_scheduler() {
     echo -e "${GREEN}启动定时任务服务...${NC}"
-    python3 app/scheduler.py &
+    echo "当前工作目录: $(pwd)"
+    echo "检查 scheduler.py 文件:"
+    ls -la app/scheduler.py
+    echo "设置 PYTHONPATH: $PYTHONPATH"
+    cd /app && python3 app/scheduler.py &
     SCHEDULER_PID=$!
     echo "定时任务服务 PID: $SCHEDULER_PID"
 }
