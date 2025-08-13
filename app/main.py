@@ -149,16 +149,16 @@ def api_package_stats_today():
     """
     返回包裹统计数据
     新业务规则：
-    - 待出库：数据库中所有待出库状态的包裹数量（不限日期）
-    - 已出库：数据库中所有已出库状态的包裹数量（不限日期）
-    - 总包裹数：待出库 + 已出库
+    - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点）
+    - 待出库：当日创建的包裹中，状态为待出库的数量
+    - 已出库：当日创建的包裹中，状态为已出库的数量
 
     参数：
       - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
     返回：
-      - pending_count: 待出库包裹数量（所有WAIT_VENDOR_SEND状态的包裹）
-      - shipped_count: 已出库包裹数量（所有非WAIT_VENDOR_SEND状态的包裹）
-      - total_count: 总包裹数量（pending_count + shipped_count）
+      - pending_count: 待出库包裹数量（当日创建的WAIT_VENDOR_SEND状态的包裹）
+      - shipped_count: 已出库包裹数量（当日创建的非WAIT_VENDOR_SEND状态的包裹）
+      - total_count: 总包裹数量（当日创建的包裹总数）
       - warehouse_info: 仓库信息（如果指定了warehouseId）
     """
     try:
@@ -177,7 +177,7 @@ def api_package_stats_today():
         if warehouseId:
             response_data["warehouse_info"] = {
                 "warehouseId": warehouseId,
-                "query_scope": "全部包裹（不限日期）"
+                "query_scope": "当日创建的包裹（从前一日22点到本日22点）"
             }
         
         return jsonify({

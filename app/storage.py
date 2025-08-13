@@ -601,9 +601,9 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     """
     查询包裹统计数据
     新业务规则：
-    - 待出库：数据库中所有待出库状态的包裹数量（不限日期）
-    - 已出库：数据库中所有已出库状态的包裹数量（不限日期）
-    - 总包裹数：待出库 + 已出库
+    - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点）
+    - 待出库：当日创建的包裹中，状态为待出库的数量
+    - 已出库：当日创建的包裹中，状态为已出库的数量
 
     :param warehouseId: 仓库ID，如果为空则查询所有仓库
     :param start_time: 开始时间 (datetime对象) - 保留参数以兼容旧调用，但不再使用
@@ -618,6 +618,24 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     try:
         cursor = conn.cursor(dictionary=True)
 
+        # 计算时间范围：从前一日22点到本日22点
+        from datetime import datetime, timedelta
+        import pytz
+        
+        # 使用中国标准时区
+        TIMEZONE = pytz.timezone('Asia/Shanghai')
+        now = datetime.now(TIMEZONE)
+        today_22 = now.replace(hour=22, minute=0, second=0, microsecond=0)
+        
+        if now.hour < 22:
+            # 如果当前时间小于22点，则统计周期是：昨天22点到今天22点
+            start_time = today_22 - timedelta(days=1)
+            end_time = today_22
+        else:
+            # 如果当前时间大于等于22点，则统计周期是：今天22点到明天22点
+            start_time = today_22
+            end_time = today_22 + timedelta(days=1)
+
         # 构建仓库条件
         warehouse_condition = ""
         warehouse_params = []
@@ -625,35 +643,48 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
             warehouse_condition = "WHERE warehouseId = %s"
             warehouse_params = [warehouseId]
 
-        # 查询待出库的包裹数量 (WAIT_VENDOR_SEND状态)
+        # 查询当日创建的包裹总数
+        total_sql = f"""
+            SELECT COUNT(*) as total_count
+            FROM packages
+            {warehouse_condition}
+            {'AND' if warehouse_condition else 'WHERE'} createTime >= %s AND createTime < %s
+        """
+        total_params = warehouse_params + [start_time, end_time]
+        cursor.execute(total_sql, total_params)
+        total_result = cursor.fetchone()
+        total_count = total_result['total_count'] if total_result else 0
+
+        # 查询当日创建的包裹中，待出库的数量 (WAIT_VENDOR_SEND状态)
         pending_sql = f"""
             SELECT COUNT(*) as pending_count
             FROM packages
             {warehouse_condition}
-            {'AND' if warehouse_condition else 'WHERE'} routeJobStatus = %s
+            {'AND' if warehouse_condition else 'WHERE'} createTime >= %s AND createTime < %s AND routeJobStatus = %s
         """
-        pending_params = warehouse_params + ['WAIT_VENDOR_SEND']
+        pending_params = warehouse_params + [start_time, end_time, 'WAIT_VENDOR_SEND']
         cursor.execute(pending_sql, pending_params)
         pending_result = cursor.fetchone()
         pending_count = pending_result['pending_count'] if pending_result else 0
 
-        # 查询已出库的包裹数量 (非WAIT_VENDOR_SEND状态)
+        # 查询当日创建的包裹中，已出库的数量 (非WAIT_VENDOR_SEND状态)
         shipped_sql = f"""
             SELECT COUNT(*) as shipped_count
             FROM packages
             {warehouse_condition}
-            {'AND' if warehouse_condition else 'WHERE'} routeJobStatus != %s
+            {'AND' if warehouse_condition else 'WHERE'} createTime >= %s AND createTime < %s AND routeJobStatus != %s
         """
-        shipped_params = warehouse_params + ['WAIT_VENDOR_SEND']
+        shipped_params = warehouse_params + [start_time, end_time, 'WAIT_VENDOR_SEND']
         cursor.execute(shipped_sql, shipped_params)
-        shipped_result = cursor.fetchone()
         shipped_count = shipped_result['shipped_count'] if shipped_result else 0
 
-        # 总包裹数 = 待出库 + 已出库
-        total_count = pending_count + shipped_count
-
         warehouse_info = f"仓库ID={warehouseId}" if warehouseId else "所有仓库"
-        logging.info(f"包裹统计数据 ({warehouse_info}): "
+        time_range_info = f"{start_time.strftime('%Y-%m-%d %H:%M')} 到 {end_time.strftime('%Y-%m-%d %H:%M')}"
+        
+        # 添加时区调试信息
+        logging.info(f"当前时间 (中国时区): {now.strftime('%Y-%m-%d %H:%M:%S %Z')}")
+        logging.info(f"统计时间范围 (中国时区): {time_range_info}")
+        logging.info(f"包裹统计数据 ({warehouse_info}, 时间范围: {time_range_info}): "
                     f"总数={total_count}, 待出库={pending_count}, 已出库={shipped_count}")
 
         return {

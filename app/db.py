@@ -19,6 +19,7 @@ DB_CONFIG = {
     "autocommit": True,
     "connection_timeout": 5,  # 添加连接超时
     "raise_on_warnings": False,  # 不因警告抛出异常
+    "time_zone": "+08:00",  # 设置数据库连接时区为中国标准时间 (UTC+8)
 }
 
 pool = None
@@ -55,7 +56,16 @@ def get_db_connection() -> Optional[mysql.connector.connection.MySQLConnection]:
     try:
         conn = pool.get_connection()
         if conn.is_connected():
-            print("++++数据库连接成功++++")
+            # 设置数据库连接的时区为中国标准时间
+            try:
+                cursor = conn.cursor()
+                cursor.execute("SET time_zone = '+08:00'")
+                cursor.execute("SET NAMES utf8mb4")
+                cursor.close()
+                print("++++数据库连接成功，时区设置为 +08:00++++")
+            except Exception as e:
+                print(f"设置数据库时区失败: {e}")
+                print("++++数据库连接成功，但时区设置失败++++")
             return conn
     except Error as e:
         print(f"数据库连接失败: {e}")
