@@ -19,7 +19,6 @@ DB_CONFIG = {
     "autocommit": True,
     "connection_timeout": 5,  # 添加连接超时
     "raise_on_warnings": False,  # 不因警告抛出异常
-    "time_zone": "+08:00",  # 设置数据库连接时区为中国标准时间 (UTC+8)
 }
 
 pool = None
@@ -34,16 +33,10 @@ def get_db_connection() -> Optional[mysql.connector.connection.MySQLConnection]:
             print("++++数据库连接池创建开始++++")
             print(f"连接目标: {DB_HOST}:{DB_PORT}")
 
-            # 先测试基本连接
-            print("测试数据库连接...")
-            test_conn = mysql.connector.connect(**DB_CONFIG)
-            test_conn.close()
-            print("数据库连接测试成功")
-
             print("++++数据库连接池配置++++",DB_CONFIG)
             pool = pooling.MySQLConnectionPool(
                 pool_name="mypool",
-                pool_size=3,  # 减少连接池大小
+                pool_size=5,  # 减少连接池大小
                 pool_reset_session=True,
                 **DB_CONFIG
             )
@@ -56,17 +49,17 @@ def get_db_connection() -> Optional[mysql.connector.connection.MySQLConnection]:
     try:
         conn = pool.get_connection()
         if conn.is_connected():
-            # 设置数据库连接的时区为中国标准时间
-            try:
-                cursor = conn.cursor()
-                cursor.execute("SET time_zone = '+08:00'")
-                cursor.execute("SET NAMES utf8mb4")
-                cursor.close()
-                print("++++数据库连接成功，时区设置为 +08:00++++")
-            except Exception as e:
-                print(f"设置数据库时区失败: {e}")
-                print("++++数据库连接成功，但时区设置失败++++")
+           
+            print("++++数据库连接成功，++++")
+
             return conn
+    except pooling.PoolError as e:
+        if "pool exhausted" in str(e).lower():
+            print(f"连接池耗尽，等待可用连接...")
+            # 可以添加重试逻辑
+            return None
+        else:
+            print(f"连接池错误: {e}")        
     except Error as e:
         print(f"数据库连接失败: {e}")
     except Exception as e:

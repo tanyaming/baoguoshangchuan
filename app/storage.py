@@ -602,8 +602,8 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     查询包裹统计数据
     新业务规则：
     - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点）
-    - 待出库：当日创建的包裹中，状态为待出库的数量
-    - 已出库：当日创建的包裹中，状态为已出库的数量
+    - 待出库：数据库中，状态routeJobStatus为WAIT_VENDOR_SEND的包裹单数量
+    - 已出库：数据库中，状态routeJobStatus为VENDOR_SEND的包裹单数量
 
     :param warehouseId: 仓库ID，如果为空则查询所有仓库
     :param start_time: 开始时间 (datetime对象) - 保留参数以兼容旧调用，但不再使用
@@ -618,74 +618,71 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     try:
         cursor = conn.cursor(dictionary=True)
 
-        # 计算时间范围：从前一日22点到本日22点
+        # 计算当日时间范围：从前一日22点到本日22点
         from datetime import datetime, timedelta
-        import pytz
-        
-        # 使用中国标准时区
-        TIMEZONE = pytz.timezone('Asia/Shanghai')
-        now = datetime.now(TIMEZONE)
-        today_22 = now.replace(hour=22, minute=0, second=0, microsecond=0)
-        
-        if now.hour < 22:
-            # 如果当前时间小于22点，则统计周期是：昨天22点到今天22点
-            start_time = today_22 - timedelta(days=1)
-            end_time = today_22
-        else:
-            # 如果当前时间大于等于22点，则统计周期是：今天22点到明天22点
-            start_time = today_22
-            end_time = today_22 + timedelta(days=1)
+        now = datetime.now()
 
-        # 构建仓库条件
-        warehouse_condition = ""
-        warehouse_params = []
+        # 前一日22点
+        yesterday_22 = datetime(now.year, now.month, now.day, 22, 0, 0) - timedelta(days=1)
+        # 本日22点
+        today_22 = datetime(now.year, now.month, now.day, 22, 0, 0)
+
+        logging.info(f"统计时间范围: {yesterday_22} 到 {today_22}")
+
+        # 构建基础WHERE条件
+        base_where_clauses = ["createTime >= %s", "createTime <= %s"]
+        base_params = [yesterday_22, today_22]
+
+        # 添加仓库ID条件
         if warehouseId:
-            warehouse_condition = "WHERE warehouseId = %s"
-            warehouse_params = [warehouseId]
+            base_where_clauses.append("warehouseId = %s")
+            base_params.append(warehouseId)
 
-        # 查询当日创建的包裹总数
-        total_sql = f"""
-            SELECT COUNT(*) as total_count
-            FROM packages
-            {warehouse_condition}
-            {'AND' if warehouse_condition else 'WHERE'} createTime >= %s AND createTime < %s
-        """
-        total_params = warehouse_params + [start_time, end_time]
-        cursor.execute(total_sql, total_params)
+        where_clause = " WHERE " + " AND ".join(base_where_clauses)
+
+        # 查询总包裹数
+        total_sql = f"SELECT COUNT(*) as total FROM packages{where_clause}"
+        cursor.execute(total_sql, base_params)
         total_result = cursor.fetchone()
-        total_count = total_result['total_count'] if total_result else 0
+        total_count = total_result['total'] if total_result else 0
 
-        # 查询当日创建的包裹中，待出库的数量 (WAIT_VENDOR_SEND状态)
-        pending_sql = f"""
-            SELECT COUNT(*) as pending_count
-            FROM packages
-            {warehouse_condition}
-            {'AND' if warehouse_condition else 'WHERE'} createTime >= %s AND createTime < %s AND routeJobStatus = %s
-        """
-        pending_params = warehouse_params + [start_time, end_time, 'WAIT_VENDOR_SEND']
+        # 查询待出库包裹数（WAIT_VENDOR_SEND状态）
+        # 注意：这里不限制时间范围，查询数据库中所有WAIT_VENDOR_SEND状态的包裹
+        pending_where_clauses = ["routeJobStatus = %s"]
+        pending_params = ['WAIT_VENDOR_SEND']
+
+        # 添加仓库ID条件
+        if warehouseId:
+            pending_where_clauses.append("warehouseId = %s")
+            pending_params.append(warehouseId)
+
+        pending_where_clause = " WHERE " + " AND ".join(pending_where_clauses)
+        pending_sql = f"SELECT COUNT(*) as pending FROM packages{pending_where_clause}"
         cursor.execute(pending_sql, pending_params)
         pending_result = cursor.fetchone()
-        pending_count = pending_result['pending_count'] if pending_result else 0
+        pending_count = pending_result['pending'] if pending_result else 0
 
-        # 查询当日创建的包裹中，已出库的数量 (非WAIT_VENDOR_SEND状态)
-        shipped_sql = f"""
-            SELECT COUNT(*) as shipped_count
-            FROM packages
-            {warehouse_condition}
-            {'AND' if warehouse_condition else 'WHERE'} createTime >= %s AND createTime < %s AND routeJobStatus != %s
-        """
-        shipped_params = warehouse_params + [start_time, end_time, 'WAIT_VENDOR_SEND']
+        # 查询已出库包裹数（VENDOR_SEND状态）
+        # 注意：这里不限制时间范围，查询数据库中所有VENDOR_SEND状态的包裹
+        shipped_where_clauses = ["routeJobStatus = %s"]
+        shipped_params = ['VENDOR_SEND']
+
+        # 添加仓库ID条件
+        if warehouseId:
+            shipped_where_clauses.append("warehouseId = %s")
+            shipped_params.append(warehouseId)
+
+        shipped_where_clause = " WHERE " + " AND ".join(shipped_where_clauses)
+        shipped_sql = f"SELECT COUNT(*) as shipped FROM packages{shipped_where_clause}"
         cursor.execute(shipped_sql, shipped_params)
-        shipped_count = shipped_result['shipped_count'] if shipped_result else 0
+        shipped_result = cursor.fetchone()
+        shipped_count = shipped_result['shipped'] if shipped_result else 0
 
-        warehouse_info = f"仓库ID={warehouseId}" if warehouseId else "所有仓库"
-        time_range_info = f"{start_time.strftime('%Y-%m-%d %H:%M')} 到 {end_time.strftime('%Y-%m-%d %H:%M')}"
-        
-        # 添加时区调试信息
-        logging.info(f"当前时间 (中国时区): {now.strftime('%Y-%m-%d %H:%M:%S %Z')}")
-        logging.info(f"统计时间范围 (中国时区): {time_range_info}")
-        logging.info(f"包裹统计数据 ({warehouse_info}, 时间范围: {time_range_info}): "
-                    f"总数={total_count}, 待出库={pending_count}, 已出库={shipped_count}")
+        # 记录调试信息
+        logging.info(f"包裹统计结果 - 总数: {total_count}, 待出库: {pending_count}, 已出库: {shipped_count}")
+
+        # 注意：由于待出库和已出库不限制时间范围，而总数限制时间范围，所以不进行一致性检查
+        # 这是符合业务逻辑的：总数统计当日创建的包裹，而状态统计是全库范围的
 
         return {
             'pending_count': pending_count,
