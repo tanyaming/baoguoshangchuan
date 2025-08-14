@@ -13,12 +13,49 @@ def get_current_time():
     return datetime.now(TIMEZONE)
 
 def setup_logging():
+    """设置日志配置，同时输出到文件和标准输出"""
     log_level = os.getenv('LOG_LEVEL', 'INFO').upper()
-    logging.basicConfig(
-        level=getattr(logging, log_level, logging.INFO),
-        format='%(asctime)s %(levelname)s %(message)s',
-        handlers=[logging.StreamHandler()]
+
+    # 创建日志目录
+    log_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'logs')
+    os.makedirs(log_dir, exist_ok=True)
+
+    # 创建格式化器
+    formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
+
+    # 创建根日志记录器
+    root_logger = logging.getLogger()
+    root_logger.setLevel(getattr(logging, log_level, logging.INFO))
+
+    # 清除现有的处理器
+    root_logger.handlers.clear()
+
+    # 1. 标准输出处理器（用于 docker logs）
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(formatter)
+    root_logger.addHandler(console_handler)
+
+    # 2. 文件处理器（用于持久化日志，带轮转）
+    from logging.handlers import RotatingFileHandler
+    file_handler = RotatingFileHandler(
+        os.path.join(log_dir, 'app.log'),
+        maxBytes=10*1024*1024,  # 10MB
+        backupCount=5,
+        encoding='utf-8'
     )
+    file_handler.setFormatter(formatter)
+    root_logger.addHandler(file_handler)
+
+    # 3. 错误日志文件处理器（带轮转）
+    error_handler = RotatingFileHandler(
+        os.path.join(log_dir, 'error.log'),
+        maxBytes=10*1024*1024,  # 10MB
+        backupCount=3,
+        encoding='utf-8'
+    )
+    error_handler.setLevel(logging.ERROR)
+    error_handler.setFormatter(formatter)
+    root_logger.addHandler(error_handler)
 
 def get_last_fetch_time():
     if os.path.exists(LAST_TIME_FILE):

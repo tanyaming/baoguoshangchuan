@@ -10,17 +10,19 @@ from datetime import datetime
 
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from .storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db, 
-                         get_package_by_id, get_orders_by_suborder_ids, verify_user_login, 
+    from .storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db,
+                         get_package_by_id, get_orders_by_suborder_ids, verify_user_login,
                          get_package_stats_by_date, get_all_lane_numbers)
     from .utils import setup_logging
+    from .main import update_package_data
 except ImportError:
     # 当直接运行时使用绝对导入
     from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db, 
-                        get_package_by_id, get_orders_by_suborder_ids, verify_user_login, 
+    from storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db,
+                        get_package_by_id, get_orders_by_suborder_ids, verify_user_login,
                         get_package_stats_by_date, get_all_lane_numbers)
     from utils import setup_logging
+    from main import update_package_data
 
 # 初始化 Flask 应用
 app = Flask(__name__)
@@ -308,8 +310,7 @@ def api_ship_package():
 
         # 返回结果
         if result.get('success'):
-            # 这里需要导入 update_package_data 函数
-            from main import update_package_data
+            # 更新包裹数据
             update_package_data(package_ids)
             return jsonify({
                 "success": True,

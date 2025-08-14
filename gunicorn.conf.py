@@ -76,6 +76,8 @@ def worker_abort(worker):
     worker.log.info("Worker aborted (pid: %s)", worker.pid)
 
 # 环境变量
+import os
+current_dir = os.getcwd()
 raw_env = [
-    'PYTHONPATH=/app',
+    f'PYTHONPATH={current_dir}',
 ]
