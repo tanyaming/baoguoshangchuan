@@ -8,6 +8,7 @@ except ImportError:
 from typing import List, Dict
 import logging
 import re
+from datetime import datetime, timedelta
 import json
 
 def clean_text(text):
@@ -618,20 +619,23 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     try:
         cursor = conn.cursor(dictionary=True)
 
-        # 计算当日时间范围：从前一日22点到本日22点
-        from datetime import datetime, timedelta
+        
         now = datetime.now()
+        
+        if now.hour >= 22:
+            # 当前时间>=22点，统计周期是今天22点到明天22点
+            cycle_start = datetime(now.year, now.month, now.day, 22, 0, 0)
+            cycle_end = cycle_start + timedelta(days=1)
+        else:
+            # 当前时间<22点，统计周期是昨天22点到今天22点
+            cycle_end = datetime(now.year, now.month, now.day, 22, 0, 0)
+            cycle_start = cycle_end - timedelta(days=1)
 
-        # 前一日22点
-        yesterday_22 = datetime(now.year, now.month, now.day, 22, 0, 0) - timedelta(days=1)
-        # 本日22点
-        today_22 = datetime(now.year, now.month, now.day, 22, 0, 0)
-
-        logging.info(f"统计时间范围: {yesterday_22} 到 {today_22}")
+        logging.info(f"统计时间范围: {cycle_start} 到 {cycle_end}")
 
         # 构建基础WHERE条件
-        base_where_clauses = ["createTime >= %s", "createTime <= %s"]
-        base_params = [yesterday_22, today_22]
+        base_where_clauses = ["createTime >= %s", "createTime < %s"]  # 注意改为 < 避免边界重复
+        base_params = [cycle_start, cycle_end]
 
         # 添加仓库ID条件
         if warehouseId:
