@@ -462,7 +462,9 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                             lane_numbers.append(lane_no.strip())
 
                     row['totalQty'] = total_qty
-                    row['laneNumbers'] = list(set(lane_numbers))  # 去重
+                    # 去重并按照英语26个字母顺序排序
+                    unique_lane_numbers = list(set(lane_numbers))
+                    row['laneNumbers'] = sorted(unique_lane_numbers, key=lambda x: x.upper() if isinstance(x, str) else str(x))
 
                     # 调试日志
                     if not products and len(sub_order_ids) > 0:
@@ -528,6 +530,7 @@ def get_package_by_id(package_id):
 def get_orders_by_suborder_ids(suborder_ids):
     """
     根据subOrderId列表批量查询订单详情。
+    返回的订单列表按照lane_number的首字母进行排序，排序规则是26个英文字母的先后顺序。
     """
     if not suborder_ids:
         return []
@@ -541,7 +544,25 @@ def get_orders_by_suborder_ids(suborder_ids):
         sql = f"SELECT * FROM orders WHERE subOrderId IN ({format_strings})"
         cursor.execute(sql, tuple(suborder_ids))
         rows = cursor.fetchall()
-        return rows
+        
+        # 按照lane_number的首字母进行排序
+        def get_lane_initial(order):
+            """获取订单的货道号首字母，用于排序"""
+            lane_number = order.get('lane_number', '')
+            if lane_number and isinstance(lane_number, str):
+                lane_upper = lane_number.strip().upper()
+                if lane_upper and lane_upper not in ['', 'null', 'NULL', '未分配']:
+                    # 取货道号的第一个字符作为前缀
+                    initial = lane_upper[0] if lane_upper else ''
+                    if initial.isalpha():  # 确保是字母
+                        return initial
+            # 如果没有有效的货道号，返回一个较大的值，排在最后
+            return 'ZZ'
+        
+        # 按照货道号首字母排序
+        sorted_rows = sorted(rows, key=get_lane_initial)
+        
+        return sorted_rows
     except Exception as e:
         logging.error(f"批量查询订单失败: {e}")
         return []
@@ -784,11 +805,13 @@ def get_all_lane_numbers(warehouse_id=''):
                     lane_combinations.append(combination)
                     logging.info(f"生成货道号组合: {combination}")
         
-        # 去重并排序
-        lane_combinations = sorted(list(set(lane_combinations)))
-        logging.info(f"最终返回的货道号组合: {lane_combinations}")
+        # 去重并按照字符串长度排序（单字母在前，双字母在后）
+        unique_combinations = list(set(lane_combinations))
+        # 先按长度排序，再按字母顺序排序
+        sorted_combinations = sorted(unique_combinations, key=lambda x: (len(x), x))
+        logging.info(f"最终返回的货道号组合: {sorted_combinations}")
         
-        return lane_combinations
+        return sorted_combinations
     except Exception as e:
         logging.error(f"查询货道号失败: {e}")
         return []
