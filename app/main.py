@@ -345,9 +345,15 @@ def extract_package_numbers(input_string):
             unique_numbers.append(num)
     return unique_numbers
 
+#待发货的包裹创建合单分组
 def create_hedan_group(orders,now)->list:
     createDict = {}
     for order in orders:
+        orderStatus = order.get('status', -1)
+        if orderStatus != 0:
+            continue
+
+
         group_tag = order.get('groupTag', '')  # 获取合单标识
         if group_tag not in createDict:
             createDict[group_tag] = []

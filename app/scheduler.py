@@ -42,6 +42,10 @@ def extract_package_numbers(input_string):
 def create_hedan_group(orders, now) -> list:
     createDict = {}
     for order in orders:
+        orderStatus = order.get('status', -1)
+        if orderStatus != 0:    # 0 表示待发货
+            continue
+
         group_tag = order.get('groupTag', '')  # 获取合单标识
         if group_tag not in createDict:
             createDict[group_tag] = []
