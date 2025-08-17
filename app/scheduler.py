@@ -120,7 +120,7 @@ def update_package_data(package_ids):
     if query_package_result.get('success') and 'data' in query_package_result:
         save_packages_to_db(query_package_result['data'])
     else:
-        print("未能成功获取包裹单数据，返回内容：")
+        logger.info("未能成功获取包裹单数据，返回内容：")
 
 def clean_text(text):
     if not isinstance(text, str):
@@ -163,7 +163,7 @@ def job():
     # 合单分组创建
     if orders:
         create_groups = create_hedan_group(orders, now.replace(tzinfo=None))
-        print("开始 创建合单分组")
+        logger.info("开始 创建合单分组")
         
         # 验证每个group中的orders都具有相同的deliveryTime
         validated_groups = []
@@ -263,7 +263,7 @@ def job():
                 # 修正 packageId 处理方式 
                 if create_package_result.get('success') and 'data' in create_package_result:    # 这里是一个数组 里面有多个对象  对单个对象逐个处理
 
-                    print(create_package_result['data'])
+                    logger.info(create_package_result['data'])
                     for item in create_package_result['data']:
 
                         package_ids = [] # 包裹单号
@@ -278,7 +278,7 @@ def job():
                             message = item.get('message', '')
                             # 提取所有被取消的子订单号
                             cancel_sub_order_ids = set(re.findall(r'(\d+)已取消', message))
-                            print(f"取消的子订单号合集: {cancel_sub_order_ids}")
+                            logger.info(f"取消的子订单号合集: {cancel_sub_order_ids}")
 
                             # 找到当前group下未被取消的子订单号
                             sub_order_ids = [
@@ -313,28 +313,28 @@ def job():
                                     if package_id:
                                         package_ids.append(package_id)
                                     else:
-                                        print("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                        logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
                                 
                                 else:
-                                    print("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                    logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
 
                         elif code == "9982" and 'groupId' in item: #包裹已经创建
                            
                             package_ids = extract_package_numbers(item.get('message', ''))
                         else:                                             # 其他情况 包裹创建失败
-                            print("********************包裹创建失败 返回内容：", item.get('message'))
+                            logger.info("********************包裹创建失败 返回内容：", item.get('message'))
                             continue
                         # 优先按packageId查询，其次按subOrderId查询
                         if package_ids:
                             update_package_data(package_ids)
                         else: # 如果package_ids为空，则按合单号查询
-                            print("package_ids为空，")
+                            logger.info("package_ids为空，")
                             
 
                 else: 
-                    print("未能成功获取 packageId，返回内容：")
+                    logger.info("未能成功获取 packageId，返回内容：")
     else:
-        print("orders为空，需要更新本地的包裹单数据")
+        logger.info("orders为空，需要更新本地的包裹单数据")
         pass
 
 def main():

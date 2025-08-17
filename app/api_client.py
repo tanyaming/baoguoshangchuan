@@ -2,6 +2,7 @@ import os
 import requests
 import time
 import hashlib
+import logging
 import json
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
@@ -12,6 +13,8 @@ except ImportError:
     # 当直接运行时使用绝对导入
     from config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, API_BASE_URL, APPID, SECRET_KEY
 
+# 获取日志记录器
+logger = logging.getLogger(__name__)
 
 RETRY_COUNT = 3
 RETRY_DELAY = 5
@@ -24,8 +27,8 @@ def gen_sign(sha256: str, secret_key: str) -> str:
     to_sign = sha256 + secret_key
     return hashlib.md5(to_sign.encode('utf-8')).hexdigest()
 
-print(f"当前API_BASE_URL: {API_BASE_URL}")
-print(f"当前APPID: {APPID}")
+logger.info(f"当前API_BASE_URL: {API_BASE_URL}")
+logger.info(f"当前APPID: {APPID}")
 
 
 def get_api_config():
@@ -44,8 +47,8 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
     API_URL = API_BASE_URL + "/vendor/orders/query"
     all_orders = []
     scroll_id = None
-    print("++++appID:",APPID)
-    print("+++++++secret_key:",SECRET_KEY)
+    logger.info("++++appID:",APPID)
+    logger.info("+++++++secret_key:",SECRET_KEY)
 
     while True:
         payload = {
@@ -67,9 +70,9 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
         for attempt in range(RETRY_COUNT):
             try:
                 resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-                print("请求头:", headers)
-                print("请求体:", data_str)
-                print("响应内容:", resp.text)
+                logger.info("请求头:", headers)
+                logger.info("请求体:", data_str)
+                logger.info("响应内容:", resp.text)
                 resp.raise_for_status()
                 data = resp.json().get('data', {})
                 orders = data.get('orders', [])
@@ -77,10 +80,10 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
                 scroll_id = data.get('scrollId')
                 break
             except Exception as e:
-                print(f"API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+                logger.info(f"API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
                 time.sleep(RETRY_DELAY)
         else:
-            print("API连续重试失败，终止本次拉取。")
+            logger.info("API连续重试失败，终止本次拉取。")
             break
         if not scroll_id or not orders:
             break
@@ -106,13 +109,13 @@ def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            print("[create_package] 请求头:", headers)
-            print("[create_package] 请求体:", data_str)
-            print("[create_package] 响应:", resp.text)
+            logger.info("[create_package] 请求头:", headers)
+            logger.info("[create_package] 请求体:", data_str)
+            logger.info("[create_package] 响应:", resp.text)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
-            print(f"[create_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            logger.info(f"[create_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
             time.sleep(RETRY_DELAY)
     else:
         return {"success": False, "message": "API连续重试失败"}
@@ -138,13 +141,13 @@ def ship_package(package_ids: List[str]) -> Dict[str, Any]:
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            print("[ship_package] 请求头:", headers)
-            print("[ship_package] 请求体:", data_str)
-            print("[ship_package] 响应:", resp.text)
+            logger.info("[ship_package] 请求头:", headers)
+            logger.info("[ship_package] 请求体:", data_str)
+            logger.info("[ship_package] 响应:", resp.text)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
-            print(f"[ship_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            logger.info(f"[ship_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
             time.sleep(RETRY_DELAY)
     return {"success": False, "message": "API连续重试失败"}
 
@@ -173,13 +176,13 @@ def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Option
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            print("[query_package] 请求头:", headers)
-            print("[query_package] 请求体:", data_str)
-            print("[query_package] 响应:", resp.text)
+            logger.info("[query_package] 请求头:", headers)
+            logger.info("[query_package] 请求体:", data_str)
+            logger.info("[query_package] 响应:", resp.text)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
-            print(f"[query_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            logger.info(f"[query_package] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
             time.sleep(RETRY_DELAY)
     return {"success": False, "message": "API连续重试失败"}
 
@@ -203,12 +206,12 @@ def print_waybill(package_ids: List[str]) -> Dict[str, Any]:
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            print("[print_waybill] 请求头:", headers)
-            print("[print_waybill] 请求体:", data_str)
-            print("[print_waybill] 响应:", resp.text)
+            logger.info("[print_waybill] 请求头:", headers)
+            logger.info("[print_waybill] 请求体:", data_str)
+            logger.info("[print_waybill] 响应:", resp.text)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
-            print(f"[print_waybill] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
+            logger.info(f"[print_waybill] API请求失败: {e}，重试 {attempt+1}/{RETRY_COUNT}")
             time.sleep(RETRY_DELAY)
     return {"success": False, "message": "API连续重试失败"}

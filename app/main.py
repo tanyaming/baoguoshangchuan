@@ -1,4 +1,5 @@
 import time
+import logging
 import schedule
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
@@ -15,6 +16,9 @@ import os
 import re
 from flask import Flask, request, jsonify
 import threading
+
+# 获取日志记录器
+logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
@@ -133,7 +137,7 @@ def api_get_packages():
         laneNumbers=laneNumbers
     )
     
-    print("++++++++++++++++++++pageages:",packages)
+    logger.info("++++++++++++++++++++pageages:",packages)
     
     return jsonify({
         "success": True, 
@@ -225,7 +229,7 @@ def api_package_detail():
         package['orders'] = orders_obj_list  # 优化：返回对象数组
         package['orders_detail'] = orders_detail
 
-        print("+++++++***************************************************+++++++package_detail:",package)
+        logger.info("+++++++***************************************************+++++++package_detail:",package)
 
         return jsonify({"success": True, "data": package})
         
@@ -452,7 +456,7 @@ def job():
     # 合单分组创建
     if orders:
         create_groups = create_hedan_group(orders,now)
-        print("开始 创建合单分组")
+        logger.info("开始 创建合单分组")
         
         # 验证每个group中的orders都具有相同的deliveryTime
         validated_groups = []
@@ -552,7 +556,7 @@ def job():
                 # 修正 packageId 处理方式 
                 if create_package_result.get('success') and 'data' in create_package_result:    # 这里是一个数组 里面有多个对象  对单个对象逐个处理
 
-                    print(create_package_result['data'])
+                    logger.info(create_package_result['data'])
                     for item in create_package_result['data']:
 
                         package_ids = [] # 包裹单号
@@ -567,7 +571,7 @@ def job():
                             message = item.get('message', '')
                             # 提取所有被取消的子订单号
                             cancel_sub_order_ids = set(re.findall(r'(\d+)已取消', message))
-                            print(f"取消的子订单号合集: {cancel_sub_order_ids}")
+                            logger.info(f"取消的子订单号合集: {cancel_sub_order_ids}")
 
                             # 找到当前group下未被取消的子订单号
                             sub_order_ids = [
@@ -602,35 +606,35 @@ def job():
                                     if package_id:
                                         package_ids.append(package_id)
                                     else:
-                                        print("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                        logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
                                 
                                 else:
-                                    print("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                    logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
 
                         elif code == "9982" and 'groupId' in item: #包裹已经创建
                            
                             package_ids = extract_package_numbers(item.get('message', ''))
                         else:                                             # 其他情况 包裹创建失败
-                            print("********************包裹创建失败 返回内容：", item.get('message'))
+                            logger.info("********************包裹创建失败 返回内容：", item.get('message'))
                             continue
                         # 优先按packageId查询，其次按subOrderId查询
                         if package_ids:
                             update_package_data(package_ids)
                             # query_package_result = query_package(package_ids=package_ids)
-                            # print(query_package_result)
+                            # logger.info(query_package_result)
                             # if query_package_result.get('success') and 'data' in query_package_result:#
                             #     save_packages_to_db(query_package_result['data'])
                             # else:
-                            #     print("未能成功获取包裹单数据，返回内容：")
+                            #     logger.info("未能成功获取包裹单数据，返回内容：")
                         else: # 如果package_ids为空，则按合单号查询
-                            print("package_ids为空，")
+                            logger.info("package_ids为空，")
                             
 
                 else: 
-                    print("未能成功获取 packageId，返回内容：")
+                    logger.info("未能成功获取 packageId，返回内容：")
         else:
 
-            print("orders为空，需要更新本地的包裹单数据")
+            logger.info("orders为空，需要更新本地的包裹单数据")
             pass            
 
 #更新包裹单数据
@@ -639,7 +643,7 @@ def update_package_data(package_ids):
     if query_package_result.get('success') and 'data' in query_package_result:
         save_packages_to_db(query_package_result['data'])
     else:
-        print("未能成功获取包裹单数据，返回内容：")
+        logger.info("未能成功获取包裹单数据，返回内容：")
 
 
 def clean_text(text):
@@ -683,16 +687,16 @@ if __name__ == "__main__":
     # 检查启动模式
     if len(sys.argv) > 1 and sys.argv[1] == "scheduler":
         # 仅启动定时任务
-        print("启动定时任务模式...")
+        logger.info("启动定时任务模式...")
         main()
     elif len(sys.argv) > 1 and sys.argv[1] == "web":
         # 仅启动 Web 服务（适合 Gunicorn）
-        print("启动 Web 服务模式...")
+        logger.info("启动 Web 服务模式...")
         # 不启动定时任务，仅提供 Flask app
         pass
     else:
         # 默认模式：同时启动（开发环境）
-        print("启动混合模式（开发环境）...")
+        logger.info("启动混合模式（开发环境）...")
         # 启动 Flask 服务线程
         flask_thread = threading.Thread(target=start_flask)
         flask_thread.daemon = True

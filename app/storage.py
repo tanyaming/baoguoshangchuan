@@ -246,6 +246,8 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
     同时通过orders中的subOrderId查询orders表，获取商品数量和货道号信息。
+    
+    注意：为了解决分页场景下的排序问题，采用先排序再分页的策略
 
     :param limit: 返回的最大条数
     :param offset: 偏移量
@@ -286,24 +288,24 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
             base_where_clauses.append("p.warehouseId=%s")
             base_params.append(warehouseId)
 
-        # 当有货道号筛选时，需要先获取符合条件的packageId列表
+        # 第一步：查询所有符合基础条件的包裹（不分页，用于排序）
+        base_sql = "SELECT * FROM packages"
+        if base_where_clauses:
+            base_sql += " WHERE " + " AND ".join([clause.replace("p.", "") for clause in base_where_clauses])
+            cursor.execute(base_sql, base_params)
+        else:
+            cursor.execute(base_sql)
+
+        all_packages = cursor.fetchall()
+        logging.info(f"查询到符合条件的包裹总数: {len(all_packages)}")
+
+        # 第二步：处理货道号筛选（如果有的话）
         if laneNumbers and laneNumbers.strip():
             # 解析货道号前缀要求：每个字母代表一种商品的货道号前缀
-            # 例如："A" -> 只有A开头的货道号，"AB" -> 有A开头和B开头的货道号
             required_prefixes = list(laneNumbers.strip().upper())
             logging.info(f"货道号筛选条件: 需要包含 {len(required_prefixes)} 种货道号前缀: {required_prefixes}")
 
-            # 第一步：查询所有符合基础条件的包裹（不分页）
-            base_sql = "SELECT packageId, orders FROM packages"
-            if base_where_clauses:
-                base_sql += " WHERE " + " AND ".join([clause.replace("p.", "") for clause in base_where_clauses])
-                cursor.execute(base_sql, base_params)
-            else:
-                cursor.execute(base_sql)
-
-            all_packages = cursor.fetchall()
-
-            # 第二步：在应用层筛选符合货道号条件的包裹
+            # 在应用层筛选符合货道号条件的包裹
             filtered_package_ids = []
 
             for package in all_packages:
@@ -352,65 +354,12 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                     logging.warning(f"处理包裹 {package_id} 的货道号筛选时出错: {e}")
                     continue
 
-            total_count = len(filtered_package_ids)
+            # 只保留符合货道号条件的包裹
+            all_packages = [pkg for pkg in all_packages if pkg['packageId'] in filtered_package_ids]
+            logging.info(f"货道号筛选后剩余包裹数: {len(all_packages)}")
 
-            # 第三步：基于筛选后的packageId进行分页查询
-            if filtered_package_ids:
-                # 对packageId列表进行分页
-                start_idx = offset
-                end_idx = offset + limit
-                paged_package_ids = filtered_package_ids[start_idx:end_idx]
-
-                if paged_package_ids:
-                    package_id_condition, package_id_params = build_safe_in_query("packageId", paged_package_ids)
-                    sql = f"SELECT * FROM packages WHERE {package_id_condition} ORDER BY createTime DESC"
-                    params = package_id_params
-                else:
-                    return [], total_count
-            else:
-                return [], 0
-        else:
-            # 没有货道号筛选时，使用简单查询
-            count_sql = "SELECT COUNT(*) as total FROM packages"
-            sql = "SELECT * FROM packages"
-
-            # 添加WHERE条件
-            if base_where_clauses:
-                where_clause = " WHERE " + " AND ".join([clause.replace("p.", "") for clause in base_where_clauses])
-                count_sql += where_clause
-                sql += where_clause
-
-            # 执行总数查询
-            cursor.execute(count_sql, base_params)
-            total_count = cursor.fetchone()['total']
-
-            # 执行分页查询
-            sql += " ORDER BY createTime DESC LIMIT %s OFFSET %s"
-            params = base_params + [limit, offset]
-
-        # 调试：查询所有数据的routeJobStatus
-        cursor.execute("SELECT DISTINCT routeJobStatus, COUNT(*) as count FROM packages GROUP BY routeJobStatus")
-        all_status = cursor.fetchall()
-        logging.info(f"数据库中所有routeJobStatus值: {all_status}")
-
-        # 调试：查询包含VENDOR的所有状态
-        cursor.execute("SELECT packageId, routeJobStatus FROM packages WHERE routeJobStatus LIKE '%VENDOR%'")
-        vendor_rows = cursor.fetchall()
-        logging.info(f"包含VENDOR的记录: {vendor_rows}")
-
-        # 添加调试日志
-        logging.info(f"执行SQL: {sql}")
-        logging.info(f"参数: {params}")
-        logging.info(f"总数: {total_count}")
-
-        cursor.execute(sql, params)
-        rows = cursor.fetchall()
-
-        # 添加返回数据调试
-        logging.info(f"实际返回条数: {len(rows)}")
-
-        # orders字段为json字符串，转为对象，并添加商品数量和货道号信息
-        for row in rows:
+        # 第三步：为所有包裹添加商品数量和货道号信息
+        for row in all_packages:
             if row.get('orders'):
                 try:
                     row['orders'] = json.loads(row['orders'])
@@ -420,7 +369,6 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
             # 添加商品数量和货道号信息
             row['totalQty'] = 0
             row['laneNumbers'] = []
-
 
             # 解析orders字段获取subOrderId列表
             orders = row.get('orders', [])
@@ -443,11 +391,8 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                     condition, query_params = build_safe_in_query("subOrderId", sub_order_ids)
                     products_sql = f"SELECT subOrderId, qty, lane_number FROM orders WHERE {condition}"
 
-                    print("+++++++++++++products_sql",products_sql)
-                    print("+++++++++++++params",query_params)
                     cursor.execute(products_sql, query_params)
                     products = cursor.fetchall()
-                    print("+++++++++++++查询到的数据：", products)
 
                     # 处理查询结果
                     for product in products:
@@ -477,7 +422,70 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
                     row['totalQty'] = 0
                     row['laneNumbers'] = []
 
-        return rows, total_count
+        # 第四步：对所有数据进行排序
+        # 排序规则：按照laneNumbers的首个元素进行排序，考虑优先级和格式
+        def get_sort_key(package):
+            """
+            获取包裹的排序键值
+            排序优先级：单个货道号 > 多个货道号 > 未分配的
+            对于货道号格式如 "A~1~3"，先按第一个英文字母排序，再按第二个数字排序，最后按第三个字母排序
+            """
+            lane_numbers = package.get('laneNumbers', [])
+            
+            # 如果没有货道号，返回最低优先级
+            if not lane_numbers:
+                return (3, 'ZZ', 999, 'ZZ')  # 优先级3，最大字母，最大数字，最大字母
+            
+            # 获取第一个货道号进行排序
+            first_lane = lane_numbers[0] if lane_numbers else ''
+            
+            # 解析货道号格式，如 "A~1~3"
+            if '~' in first_lane:
+                parts = first_lane.split('~')
+                if len(parts) >= 3:
+                    try:
+                        # 第一个部分：字母
+                        first_char = parts[0].upper() if parts[0] else 'Z'
+                        # 第二个部分：数字
+                        second_num = int(parts[1]) if parts[1].isdigit() else 999
+                        # 第三个部分：字母
+                        third_char = parts[2].upper() if parts[2] else 'Z'
+                        
+                        # 优先级：单个货道号 = 1，多个货道号 = 2
+                        priority = 1 if len(lane_numbers) == 1 else 2
+                        
+                        return (priority, first_char, second_num, third_char)
+                    except (ValueError, IndexError):
+                        pass
+            
+            # 简单格式或解析失败的情况
+            first_char = first_lane[0].upper() if first_lane and first_lane[0].isalpha() else 'Z'
+            priority = 1 if len(lane_numbers) == 1 else 2
+            
+            return (priority, first_char, 0, 'Z')
+        
+        # 对所有数据进行排序
+        logging.info("开始对所有包裹数据进行排序...")
+        sorted_packages = sorted(all_packages, key=get_sort_key)
+        logging.info(f"排序完成，总包裹数: {len(sorted_packages)}")
+        
+        # 第五步：基于排序后的数据进行分页
+        total_count = len(sorted_packages)
+        start_idx = offset
+        end_idx = offset + limit
+        
+        # 确保索引不越界
+        if start_idx >= total_count:
+            return [], total_count
+        
+        end_idx = min(end_idx, total_count)
+        
+        # 返回分页后的数据
+        paged_packages = sorted_packages[start_idx:end_idx]
+        logging.info(f"分页结果: offset={offset}, limit={limit}, 返回条数={len(paged_packages)}")
+        
+        return paged_packages, total_count
+        
     except Exception as e:
         logging.error(f"查询包裹单失败: {e}")
         return [], 0
