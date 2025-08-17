@@ -47,8 +47,8 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
     API_URL = API_BASE_URL + "/vendor/orders/query"
     all_orders = []
     scroll_id = None
-    logger.info("++++appID:",APPID)
-    logger.info("+++++++secret_key:",SECRET_KEY)
+    logger.info(f"++++appID: {APPID}")
+    logger.info(f"+++++++secret_key: {SECRET_KEY}")
 
     while True:
         payload = {
@@ -70,9 +70,9 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
         for attempt in range(RETRY_COUNT):
             try:
                 resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-                logger.info("请求头:", headers)
-                logger.info("请求体:", data_str)
-                logger.info("响应内容:", resp.text)
+                logger.info(f"请求头: {headers}")
+                logger.info(f"请求体: {data_str}")
+                logger.info(f"响应内容: {resp.text}")
                 resp.raise_for_status()
                 data = resp.json().get('data', {})
                 orders = data.get('orders', [])
@@ -109,9 +109,9 @@ def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            logger.info("[create_package] 请求头:", headers)
-            logger.info("[create_package] 请求体:", data_str)
-            logger.info("[create_package] 响应:", resp.text)
+            logger.info(f"[create_package] 请求头: {headers}")
+            logger.info(f"[create_package] 请求体: {data_str}")
+            logger.info(f"[create_package] 响应: {resp.text}")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -141,9 +141,9 @@ def ship_package(package_ids: List[str]) -> Dict[str, Any]:
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            logger.info("[ship_package] 请求头:", headers)
-            logger.info("[ship_package] 请求体:", data_str)
-            logger.info("[ship_package] 响应:", resp.text)
+            logger.info(f"[ship_package] 请求头: {headers}")
+            logger.info(f"[ship_package] 请求体: {data_str}")
+            logger.info(f"[ship_package] 响应: {resp.text}")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -176,9 +176,9 @@ def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Option
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            logger.info("[query_package] 请求头:", headers)
-            logger.info("[query_package] 请求体:", data_str)
-            logger.info("[query_package] 响应:", resp.text)
+            logger.info(f"[query_package] 请求头: {headers}")
+            logger.info(f"[query_package] 请求体: {data_str}")
+            logger.info(f"[query_package] 响应: {resp.text}")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -206,9 +206,9 @@ def print_waybill(package_ids: List[str]) -> Dict[str, Any]:
     for attempt in range(RETRY_COUNT):
         try:
             resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
-            logger.info("[print_waybill] 请求头:", headers)
-            logger.info("[print_waybill] 请求体:", data_str)
-            logger.info("[print_waybill] 响应:", resp.text)
+            logger.info(f"[print_waybill] 请求头: {headers}")
+            logger.info(f"[print_waybill] 请求体: {data_str}")
+            logger.info(f"[print_waybill] 响应: {resp.text}")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:

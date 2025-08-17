@@ -121,9 +121,6 @@ def save_orders_to_db(orders: List[Dict]):
                         cleaned_order['product_base_code'] = product_info[1] or ''
                         cleaned_order['lane_number'] = product_info[2] or ''
                         cleaned_order['size'] = product_info[3] or ''
-                        
-                        print(f"+++++++++++++商品信息设置成功: sku={product_info[0]}")
-                        logging.info(f"商品信息查询成功: itemNo={item_no}, sku={product_info[0]}")
                     else:
                         # 如果没找到商品信息，设置默认值
                         cleaned_order['sku'] = cleaned_order.get('sku', '')
@@ -174,7 +171,6 @@ def save_orders_to_db(orders: List[Dict]):
                     cleaned_order
                 )
                 saved_count += 1
-                logging.info(f"订单 {cleaned_order.get('orderId')} 保存成功。")
             except Exception as e:
                 logging.error(f"保存订单失败: {cleaned_order.get('orderId')}，原因: {e}")
         conn.commit()

@@ -137,7 +137,7 @@ def api_get_packages():
         laneNumbers=laneNumbers
     )
     
-    logger.info("++++++++++++++++++++pageages:",packages)
+    logger.info(f"++++++++++++++++++++pageages: {packages}")
     
     return jsonify({
         "success": True, 
@@ -229,7 +229,7 @@ def api_package_detail():
         package['orders'] = orders_obj_list  # 优化：返回对象数组
         package['orders_detail'] = orders_detail
 
-        logger.info("+++++++***************************************************+++++++package_detail:",package)
+        logger.info(f"+++++++***************************************************+++++++package_detail: {package}")
 
         return jsonify({"success": True, "data": package})
         
@@ -325,6 +325,7 @@ def api_ship_package():
             })
         else:
             return jsonify({
+                "code":result.get('code', ''), #失败的话9981是取消订单 
                 "success": False,
                 "msg": result.get('message', '包裹发货失败'),
                 "data": result.get('data', [])
@@ -606,16 +607,16 @@ def job():
                                     if package_id:
                                         package_ids.append(package_id)
                                     else:
-                                        logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                        logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
                                 
                                 else:
-                                    logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                    logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
 
                         elif code == "9982" and 'groupId' in item: #包裹已经创建
                            
                             package_ids = extract_package_numbers(item.get('message', ''))
                         else:                                             # 其他情况 包裹创建失败
-                            logger.info("********************包裹创建失败 返回内容：", item.get('message'))
+                            logger.info(f"********************包裹创建失败 返回内容：{item.get('message')}")
                             continue
                         # 优先按packageId查询，其次按subOrderId查询
                         if package_ids:

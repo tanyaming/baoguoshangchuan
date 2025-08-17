@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import os
 import re
 import json
-
+import logging
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package
     from .storage import save_orders_to_db, save_packages_to_db
@@ -24,6 +24,9 @@ except ImportError:
     from api_client import fetch_orders, create_package, ship_package, query_package
     from storage import save_orders_to_db, save_packages_to_db
     from utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
+
+# 获取日志记录器
+logger = logging.getLogger(__name__)
 
 def extract_package_numbers(input_string):
     """从输入字符串中提取包裹号并返回一个数组"""
@@ -313,16 +316,16 @@ def job():
                                     if package_id:
                                         package_ids.append(package_id)
                                     else:
-                                        logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                        logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
                                 
                                 else:
-                                    logger.info("未能成功获取包裹单数据，返回内容：", new_create_package_result)
+                                    logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
 
                         elif code == "9982" and 'groupId' in item: #包裹已经创建
                            
                             package_ids = extract_package_numbers(item.get('message', ''))
                         else:                                             # 其他情况 包裹创建失败
-                            logger.info("********************包裹创建失败 返回内容：", item.get('message'))
+                            logger.info(f"********************包裹创建失败 返回内容：{item.get('message')}")
                             continue
                         # 优先按packageId查询，其次按subOrderId查询
                         if package_ids:

@@ -19,9 +19,8 @@ DB_CONFIG = {
     "user": DB_USER,
     "password": DB_PASSWORD,
     "database": DB_NAME,
-    "connect_timeout": 5,  # 减少连接超时时间
+    "connect_timeout": 5,  # 连接超时时间
     "autocommit": True,
-    "connection_timeout": 5,  # 添加连接超时
     "raise_on_warnings": False,  # 不因警告抛出异常
     "ssl_disabled": True,  # 禁用 SSL 连接
     "use_unicode": True,
@@ -54,7 +53,7 @@ def get_db_connection() -> Optional[mysql.connector.connection.MySQLConnection]:
             # 创建连接池
             pool = pooling.MySQLConnectionPool(
                 pool_name="mypool",
-                pool_size=3,  # 进一步减少连接池大小
+                pool_size=10,  # 增加连接池大小
                 pool_reset_session=True,
                 **DB_CONFIG
             )
@@ -82,7 +81,16 @@ def get_db_connection() -> Optional[mysql.connector.connection.MySQLConnection]:
     except pooling.PoolError as e:
         if "pool exhausted" in str(e).lower():
             logger.warning(f"连接池耗尽，等待可用连接: {e}")
-            return None
+            # 等待一段时间后重试
+            import time
+            time.sleep(1)
+            try:
+                conn = pool.get_connection()
+                if conn.is_connected():
+                    logger.info("重试后成功获取数据库连接")
+                    return conn
+            except Exception as retry_e:
+                logger.error(f"重试获取连接失败: {retry_e}")
         else:
             logger.error(f"连接池错误: {e}")
     except Error as e:
