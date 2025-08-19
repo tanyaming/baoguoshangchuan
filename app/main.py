@@ -376,9 +376,6 @@ def validate_group_delivery_time(group, orders):
 def create_hedan_group(orders,now)->list:
     createDict = {}
     for order in orders:
-        orderStatus = order.get('status', -1)
-        if orderStatus != 0:
-            continue
 
         group_tag = order.get('groupTag', '')  # 获取合单标识
         delivery_time = order.get('deliveryTime', '')  # 获取配送时间
