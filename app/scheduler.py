@@ -66,12 +66,22 @@ def validate_group_delivery_time(group, orders):
 
 def create_hedan_group(orders, now) -> list:
     createDict = {}
+    large_orders = []  # 存储size为"大"的订单，需要单独创建包裹单
+    
     for order in orders:
         group_tag = order.get('groupTag', '')  # 获取合单标识
         delivery_time = order.get('deliveryTime', '')  # 获取配送时间
+        size = order.get('size', '').strip()  # 获取订单尺寸
         
-        # 使用groupTag和deliveryTime的组合作为分组键
-        group_key = f"{group_tag}_{delivery_time}"
+        # 判断订单尺寸，如果是"大"则单独处理
+        if size == "大":
+            large_orders.append(order)
+            logging.info(f"订单 {order.get('subOrderId')} 尺寸为'大'，将单独创建包裹单")
+            continue
+        
+        # 对于非"大"尺寸的订单，使用groupTag、deliveryTime和size的组合作为分组键
+        # 添加size到分组键中，确保不同尺寸的订单不会混合
+        group_key = f"{group_tag}_{delivery_time}_{size}"
         
         if group_key not in createDict:
             createDict[group_key] = []
@@ -80,11 +90,32 @@ def create_hedan_group(orders, now) -> list:
     #生成合单分组，每组生成唯一 groupId
     create_groups = []
     now_str = now.strftime('%y%m%d%H%M')
-    for idx, (group_key, group_orders) in enumerate(createDict.items(), 1):
-        group_id = f"{now_str}{idx:04d}"
+    group_idx = 1
+    
+    # 首先处理尺寸为"大"的订单，每个订单单独创建一个包裹单
+    for large_order in large_orders:
+        group_id = f"{now_str}{group_idx:04d}"
+        group_idx += 1
         
-        # 验证该组中所有订单的deliveryTime是否相同
+        large_group = {
+            "groupId": group_id,
+            "orders": [{"subOrderId": large_order['subOrderId']}],
+            "deliveryTime": large_order.get('deliveryTime', ''),
+            "size": large_order.get('size', ''),
+            "groupType": "large_size"  # 标记为大尺寸单独包裹
+        }
+        create_groups.append(large_group)
+        logging.info(f"创建大尺寸单独包裹 {group_id}，订单: {large_order.get('subOrderId')}，deliveryTime: {large_order.get('deliveryTime', '')}")
+    
+    # 然后处理普通尺寸的订单分组
+    for group_key, group_orders in createDict.items():
+        group_id = f"{now_str}{group_idx:04d}"
+        group_idx += 1
+        
+        # 验证该组中所有订单的deliveryTime和size是否相同
         delivery_times = set(order.get('deliveryTime', '') for order in group_orders)
+        sizes = set(order.get('size', '').strip() for order in group_orders)
+        
         if len(delivery_times) > 1:
             logging.warning(f"警告：group {group_id} 中存在不同的deliveryTime: {delivery_times}")
             # 如果存在不同的deliveryTime，需要进一步细分
@@ -101,19 +132,24 @@ def create_hedan_group(orders, now) -> list:
                 sub_group = {
                     "groupId": sub_group_id,
                     "orders": [{"subOrderId": order['subOrderId']} for order in sub_orders],
-                    "deliveryTime": dt  # 添加deliveryTime字段用于验证
+                    "deliveryTime": dt,
+                    "size": sub_orders[0].get('size', '').strip() if sub_orders else '',
+                    "groupType": "normal_size"
                 }
                 create_groups.append(sub_group)
-                logging.info(f"创建子组 {sub_group_id}，deliveryTime: {dt}，订单数: {len(sub_orders)}")
+                logging.info(f"创建子组 {sub_group_id}，deliveryTime: {dt}，size: {sub_orders[0].get('size', '')}，订单数: {len(sub_orders)}")
         else:
             # 所有订单的deliveryTime都相同
+            group_size = list(sizes)[0] if sizes else ''
             group = {
                 "groupId": group_id,
                 "orders": [{"subOrderId": order['subOrderId']} for order in group_orders],
-                "deliveryTime": list(delivery_times)[0]  # 添加deliveryTime字段用于验证
+                "deliveryTime": list(delivery_times)[0],
+                "size": group_size,
+                "groupType": "normal_size"
             }
             create_groups.append(group)
-            logging.info(f"创建组 {group_id}，deliveryTime: {list(delivery_times)[0]}，订单数: {len(group_orders)}")
+            logging.info(f"创建组 {group_id}，deliveryTime: {list(delivery_times)[0]}，size: {group_size}，订单数: {len(group_orders)}")
     
     return create_groups
 
