@@ -313,12 +313,14 @@ def api_ship_package():
             # 更新包裹数据
             update_package_data(package_ids)
             return jsonify({
+                "code":"-1001",
                 "success": True,
                 "msg": "包裹发货成功",
                 "data": result.get('data', [])
             })
         else:
             return jsonify({
+                "code":result.get('code', ''), #失败的话-1001是取消订单 
                 "success": False,
                 "msg": result.get('message', '包裹发货失败'),
                 "data": result.get('data', [])
