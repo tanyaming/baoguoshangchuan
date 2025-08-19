@@ -658,9 +658,17 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
 
         logging.info(f"统计时间范围: {cycle_start} 到 {cycle_end}")
 
-        # 构建基础WHERE条件
-        base_where_clauses = ["createTime >= %s", "createTime < %s"]  # 注意改为 < 避免边界重复
-        base_params = [cycle_start, cycle_end]
+
+        # 构建基础WHERE条件 - 根据groupId推断创建时间
+        # groupId格式: {now_str}{idx:04d}，其中now_str = now.strftime('%y%m%d%H%M')
+        # 例如: 250815001101021101847493 表示 25年08月15日 00:11:01
+
+        # 将时间范围转换为groupId的前缀格式
+        cycle_start_prefix = cycle_start.strftime('%y%m%d%H%M')
+        cycle_end_prefix = cycle_end.strftime('%y%m%d%H%M')
+
+        base_where_clauses = ["LEFT(groupId, 11) >= %s", "LEFT(groupId, 11) < %s"]
+        base_params = [cycle_start_prefix, cycle_end_prefix]
 
         # 添加仓库ID条件
         if warehouseId:

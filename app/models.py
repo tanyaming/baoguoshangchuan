@@ -114,7 +114,6 @@ def create_packages_table(cursor):
             packageTypeDesc VARCHAR(32),
             routeJobStatus VARCHAR(32),
             routeJobStatusDesc VARCHAR(32),
-            orders TEXT,
-            createTime DATETIME DEFAULT CURRENT_TIMESTAMP 
+            orders TEXT
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     ''')
