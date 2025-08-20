@@ -659,10 +659,6 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
         logging.info(f"统计时间范围: {cycle_start} 到 {cycle_end}")
 
 
-        # 构建基础WHERE条件 - 根据groupId推断创建时间
-        # groupId格式: {now_str}{idx:04d}，其中now_str = now.strftime('%y%m%d%H%M')
-        # 例如: 250815001101021101847493 表示 25年08月15日 00:11:01
-
         # 将时间范围转换为groupId的前缀格式
         cycle_start_prefix = cycle_start.strftime('%y%m%d%H%M')
         cycle_end_prefix = cycle_end.strftime('%y%m%d%H%M')
@@ -829,3 +825,73 @@ def get_all_lane_numbers(warehouse_id=''):
         return []
     finally:
         close_db_connection(conn)
+
+def delete_packages_from_db(package_ids):
+    """
+    从数据库中删除指定的包裹单数据
+    
+    Args:
+        package_ids (list): 包裹号数组，如 ["ME123456", "ME789012"]
+    
+    Returns:
+        dict: 删除结果，包含成功和失败的包裹号
+    """
+    try:
+        # 获取数据库连接
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        
+        success_ids = []
+        failed_ids = []
+        
+        for package_id in package_ids:
+            try:
+                # 删除包裹单数据
+                delete_sql = "DELETE FROM packages WHERE packageId = %s"
+                cursor.execute(delete_sql, (package_id,))
+                
+                if cursor.rowcount > 0:
+                    success_ids.append(package_id)
+                    logging.info(f"成功删除包裹单: {package_id}")
+                else:
+                    failed_ids.append(package_id)
+                    logging.warning(f"包裹单不存在或删除失败: {package_id}")
+                    
+            except Exception as e:
+                failed_ids.append(package_id)
+                logging.error(f"删除包裹单 {package_id} 时发生错误: {e}")
+        
+        # 提交事务
+        conn.commit()
+        
+        result = {
+            "success": True,
+            "success_count": len(success_ids),
+            "failed_count": len(failed_ids),
+            "success_ids": success_ids,
+            "failed_ids": failed_ids
+        }
+        
+        if failed_ids:
+            result["success"] = False
+            result["msg"] = f"部分包裹单删除失败: {failed_ids}"
+        else:
+            result["msg"] = "所有包裹单删除成功"
+            
+        return result
+        
+    except Exception as e:
+        logging.error(f"删除包裹单时发生数据库错误: {e}")
+        return {
+            "success": False,
+            "msg": f"数据库操作失败: {str(e)}",
+            "success_count": 0,
+            "failed_count": len(package_ids),
+            "success_ids": [],
+            "failed_ids": package_ids
+        }
+    finally:
+        if 'cursor' in locals():
+            cursor.close()
+        if 'conn' in locals():
+            conn.close()

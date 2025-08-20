@@ -3,12 +3,12 @@ import logging
 import schedule
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers
+    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers, delete_packages_from_db
     from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 except ImportError:
     # 当直接运行时使用绝对导入
     from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers
+    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers, delete_packages_from_db
     from utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 import logging
 from datetime import datetime, timedelta
@@ -333,6 +333,71 @@ def api_ship_package():
 
     except Exception as e:
         logging.error(f"包裹发货接口异常: {e}")
+        return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
+
+@app.route('/api/delete_packages', methods=['POST'])
+def api_delete_packages():
+    """
+    删除包裹单接口
+    请求参数：
+      - packageIds: 包裹号数组，如 ["ME123456", "ME789012"]
+      - force: 是否强制删除（可选），默认false
+    返回：删除结果数据
+    """
+    try:
+        # 获取请求参数
+        data = request.get_json()
+        if not data:
+            return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
+
+        package_ids = data.get('packageIds')
+        force_delete = data.get('force', False)
+
+        # 参数验证
+        if not package_ids:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        if not isinstance(package_ids, list):
+            return jsonify({"success": False, "msg": "包裹号必须为数组格式"}), 400
+
+        if len(package_ids) == 0:
+            return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
+
+        # 验证包裹号格式
+        for package_id in package_ids:
+            if not isinstance(package_id, str) or not package_id.strip():
+                return jsonify({"success": False, "msg": "包裹号格式不正确"}), 400
+
+        # 调用删除包裹单函数
+        result = delete_packages_from_db(package_ids)
+
+        # 返回结果
+        if result.get('success'):
+            return jsonify({
+                "success": True,
+                "msg": result.get('msg', '包裹单删除成功'),
+                "data": {
+                    "success_count": result.get('success_count', 0),
+                    "failed_count": result.get('failed_count', 0),
+                    "success_ids": result.get('success_ids', []),
+                    "failed_ids": result.get('failed_ids', [])
+                }
+            })
+        else:
+            return jsonify({
+                "success": False,
+                "msg": result.get('msg', '包裹单删除失败'),
+                "data": {
+                    "success_count": result.get('success_count', 0),
+                    "failed_count": result.get('failed_count', 0),
+                    "success_ids": result.get('success_ids', []),
+                    "failed_ids": result.get('failed_ids', [])
+                }
+            })
+
+    except Exception as e:
+        logging.error(f"删除包裹单接口异常: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 

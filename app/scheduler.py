@@ -313,12 +313,13 @@ def job():
                         if code == "1001" and 'packageId' in item:           #创建包裹单成功
                             package_ids.append(item.get('packageId'))
                         elif code == "9981" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单+++++++++++++++++++++++++++++++++++++++++++++++
+                            logging.error(f"❌ 失败 用户取消的子订单: {order['subOrderId']}")
                             # 优化：提取未取消的子订单并重新创建包裹单
                             message = item.get('message', '')
                             # 提取所有被取消的子订单号
                             cancel_sub_order_ids = set(re.findall(r'(\d+)已取消', message))
                             logger.info(f"取消的子订单号合集: {cancel_sub_order_ids}")
-
+   
                             # 找到当前group下未被取消的子订单号
                             sub_order_ids = [
                                 order['subOrderId']
@@ -361,7 +362,7 @@ def job():
                            
                             package_ids = extract_package_numbers(item.get('message', ''))
                         else:                                             # 其他情况 包裹创建失败
-                            logger.info(f"********************包裹创建失败 返回内容：{item.get('message')}")
+                            logger.error(f"********************包裹创建失败 返回内容：{item.get('message')}")
                             continue
                         # 优先按packageId查询，其次按subOrderId查询
                         if package_ids:
