@@ -313,7 +313,7 @@ def job():
                         if code == "1001" and 'packageId' in item:           #创建包裹单成功
                             package_ids.append(item.get('packageId'))
                         elif code == "9981" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单+++++++++++++++++++++++++++++++++++++++++++++++
-                            logging.error(f"❌ 失败 用户取消的子订单: {order['subOrderId']}")
+                            logger.error(f"❌ 失败 用户取消的子订单: {order['subOrderId']}")
                             # 优化：提取未取消的子订单并重新创建包裹单
                             message = item.get('message', '')
                             # 提取所有被取消的子订单号

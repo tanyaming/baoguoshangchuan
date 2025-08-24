@@ -3,12 +3,18 @@ import logging
 import schedule
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from .storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers, delete_packages_from_db
+    from .storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db, 
+                         get_package_by_id, get_orders_by_suborder_ids, verify_user_login,
+                         get_package_stats_by_date, get_all_lane_numbers, 
+                         update_packages_status_to_zuofei)
     from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 except ImportError:
     # 当直接运行时使用绝对导入
     from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
-    from storage import save_orders_to_db, save_packages_to_db, get_packages_from_db, get_package_by_id, get_orders_by_suborder_ids, verify_user_login, get_package_stats_by_date, get_all_lane_numbers, delete_packages_from_db
+    from storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db,
+                        get_package_by_id, get_orders_by_suborder_ids, verify_user_login,
+                        get_package_stats_by_date, get_all_lane_numbers,
+                        update_packages_status_to_zuofei)   
     from utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 import logging
 from datetime import datetime, timedelta
@@ -336,69 +342,106 @@ def api_ship_package():
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 
+#作废包裹单，如果包裹单中还有未取消的订单则把剩余的订单创建新的包裹单，
 @app.route('/api/delete_packages', methods=['POST'])
 def api_delete_packages():
     """
-    删除包裹单接口
+    作废包裹单接口
     请求参数：
       - packageIds: 包裹号数组，如 ["ME123456", "ME789012"]
-      - force: 是否强制删除（可选），默认false
-    返回：删除结果数据
+      - force: 是否强制作废（可选），默认false
+    返回：作废结果数据，包含未取消的包裹单数组
     """
     try:
+        logging.info("=== 开始执行 api_delete_packages 接口 ===")
+        
         # 获取请求参数
         data = request.get_json()
+        logging.info(f"接收到的请求数据: {data}")
+        
         if not data:
+            logging.warning("请求参数格式错误：data 为空")
             return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
 
         package_ids = data.get('packageIds')
-        force_delete = data.get('force', False)
+        force_zuofei = data.get('force', False)
+        
+        logging.info(f"解析后的参数 - packageIds: {package_ids}, force: {force_zuofei}")
 
         # 参数验证
         if not package_ids:
+            logging.warning("参数验证失败：packageIds 为空")
             return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
 
         if not isinstance(package_ids, list):
+            logging.warning(f"参数验证失败：packageIds 类型错误，期望 list，实际 {type(package_ids)}")
             return jsonify({"success": False, "msg": "包裹号必须为数组格式"}), 400
 
         if len(package_ids) == 0:
+            logging.warning("参数验证失败：packageIds 数组长度为 0")
             return jsonify({"success": False, "msg": "包裹号数组不能为空"}), 400
 
+        logging.info(f"参数验证通过，包裹单数量: {len(package_ids)}")
+
         # 验证包裹号格式
+        invalid_package_ids = []
         for package_id in package_ids:
             if not isinstance(package_id, str) or not package_id.strip():
-                return jsonify({"success": False, "msg": "包裹号格式不正确"}), 400
+                invalid_package_ids.append(package_id)
+                logging.warning(f"包裹号格式不正确: {package_id} (类型: {type(package_id)})")
+        
+        if invalid_package_ids:
+            logging.error(f"发现 {len(invalid_package_ids)} 个格式不正确的包裹号: {invalid_package_ids}")
+            return jsonify({"success": False, "msg": "包裹号格式不正确"}), 400
 
-        # 调用删除包裹单函数
-        result = delete_packages_from_db(package_ids)
+        logging.info(f"包裹号格式验证通过，所有包裹号: {package_ids}")
+
+        # 调用更新包裹单状态为作废的函数
+        logging.info("开始调用 update_packages_status_to_zuofei 函数...")
+        result = update_packages_status_to_zuofei(package_ids)
+        logging.info(f"update_packages_status_to_zuofei 函数执行完成，返回结果: {result}")
+
+        # 获取未取消的包裹单（远程接口调用成功的包裹单）
+        uncancelled_packages = result.get('success_ids', [])
+        logging.info(f"提取未取消的包裹单数量: {len(uncancelled_packages)}")
+        if uncancelled_packages:
+            logging.info(f"未取消的包裹单列表: {uncancelled_packages}")
+
+        # 构建返回数据
+        response_data = {
+            "success_count": result.get('success_count', 0),
+            "failed_count": result.get('failed_count', 0),
+            "success_ids": result.get('success_ids', []),
+            "failed_ids": result.get('failed_ids', []),
+            "uncancelled_packages": uncancelled_packages  # 未取消的包裹单数组
+        }
+        
+        logging.info(f"构建的返回数据: {response_data}")
 
         # 返回结果
         if result.get('success'):
+            logging.info("包裹单作废操作成功，准备返回成功响应")
             return jsonify({
                 "success": True,
-                "msg": result.get('msg', '包裹单删除成功'),
-                "data": {
-                    "success_count": result.get('success_count', 0),
-                    "failed_count": result.get('failed_count', 0),
-                    "success_ids": result.get('success_ids', []),
-                    "failed_ids": result.get('failed_ids', [])
-                }
+                "msg": result.get('msg', '包裹单作废成功'),
+                "data": response_data
             })
         else:
+            logging.warning("包裹单作废操作失败，准备返回失败响应")
             return jsonify({
                 "success": False,
-                "msg": result.get('msg', '包裹单删除失败'),
-                "data": {
-                    "success_count": result.get('success_count', 0),
-                    "failed_count": result.get('failed_count', 0),
-                    "success_ids": result.get('success_ids', []),
-                    "failed_ids": result.get('failed_ids', [])
-                }
+                "msg": result.get('msg', '包裹单作废失败'),
+                "data": response_data
             })
 
     except Exception as e:
-        logging.error(f"删除包裹单接口异常: {e}")
+        logging.error(f"=== api_delete_packages 接口执行异常 ===")
+        logging.error(f"异常类型: {type(e).__name__}")
+        logging.error(f"异常信息: {str(e)}")
+        logging.error(f"异常详情: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+    finally:
+        logging.info("=== api_delete_packages 接口执行结束 ===")
 
 
 def extract_package_numbers(input_string):
@@ -680,7 +723,6 @@ def job():
                                 if order['subOrderId'] not in cancel_sub_order_ids
                             ]
                  
-
                             if sub_order_ids:
                                 now_str = now.strftime('%y%m%d%H%M')
                                 # 这里groupId可以用原groupId加后缀，避免重复
@@ -731,7 +773,6 @@ def job():
                 else: 
                     logger.info("未能成功获取 packageId，返回内容：")
         else:
-
             logger.info("orders为空，需要更新本地的包裹单数据")
             pass            
 

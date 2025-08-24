@@ -1,10 +1,13 @@
 try:
     from .db import get_db_connection, close_db_connection
     from .models import create_orders_table, create_packages_table
+    from .api_client import cancel_package, create_package, query_package
 except ImportError:
     # 当直接运行时使用绝对导入
     from db import get_db_connection, close_db_connection
     from models import create_orders_table, create_packages_table
+    from api_client import cancel_package, create_package, query_package
+
 from typing import List, Dict
 import logging
 import re
@@ -826,72 +829,413 @@ def get_all_lane_numbers(warehouse_id=''):
     finally:
         close_db_connection(conn)
 
-def delete_packages_from_db(package_ids):
+def update_packages_status_to_zuofei(package_ids):
     """
-    从数据库中删除指定的包裹单数据
+    将指定的包裹单状态更新为作废状态
+    先调用远程服务器接口作废包裹单，然后更新本地数据库状态
     
     Args:
         package_ids (list): 包裹号数组，如 ["ME123456", "ME789012"]
     
     Returns:
-        dict: 删除结果，包含成功和失败的包裹号
+        dict: 更新结果，包含成功和失败的包裹号
+    """
+    try:
+        # 第一步：调用远程服务器接口作废包裹单
+        logging.info(f"开始调用远程服务器接口作废包裹单: {package_ids}")
+        
+        
+        # 分批处理，每批最多20个（接口限制）
+        BATCH_SIZE = 20
+        all_success_ids = []
+        all_failed_ids = []
+        all_api_results = []
+        
+        for i in range(0, len(package_ids), BATCH_SIZE):
+            batch = package_ids[i:i+BATCH_SIZE]
+            logging.info(f"处理批次 {i//BATCH_SIZE + 1}，包裹单: {batch}")
+            
+            # 调用远程接口作废包裹单
+            api_result = cancel_package(batch)
+            all_api_results.append(api_result)
+            
+            if api_result.get('success'):
+                # 接口调用成功，收集结果
+                batch_success_ids = api_result.get('success_ids', [])
+                batch_failed_ids = api_result.get('failed_ids', [])
+                
+                all_success_ids.extend(batch_success_ids)
+                all_failed_ids.extend(batch_failed_ids)
+                
+                logging.info(f"批次 {i//BATCH_SIZE + 1} 远程接口调用成功: 成功 {len(batch_success_ids)} 个，失败 {len(batch_failed_ids)} 个")
+            else:
+                # 接口调用失败，所有包裹单都标记为失败
+                all_failed_ids.extend(batch)
+                logging.error(f"批次 {i//BATCH_SIZE + 1} 远程接口调用失败: {api_result.get('message', '未知错误')}")
+        
+        # 第二步：更新本地数据库状态（只更新远程接口调用成功的包裹单）
+        if all_success_ids:
+            logging.info(f"开始更新本地数据库状态，成功作废的包裹单: {all_success_ids}")
+            
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            
+            # 检查数据库连接信息
+            try:
+                cursor.execute("SELECT @@character_set_database, @@collation_database")
+                charset_info = cursor.fetchone()
+                logging.info(f"数据库字符集: {charset_info}")
+                
+                cursor.execute("SHOW CREATE TABLE packages")
+                table_info = cursor.fetchone()
+                if table_info:
+                    logging.info(f"packages表创建语句: {table_info[1]}")
+            except Exception as e:
+                logging.warning(f"无法获取数据库字符集信息: {e}")
+            
+            db_success_ids = []
+            db_failed_ids = []
+            
+            for package_id in all_success_ids:
+                try:
+                    # 更新包裹单状态为作废
+                    update_sql = "UPDATE packages SET routeJobStatus = 'PACKAGES_ZUOFEI' , routeJobStatusDesc = '已作废' WHERE packageId = %s"
+                    logging.info(f"执行SQL更新语句: {update_sql}")
+                    logging.info(f"更新参数: packageId = {package_id}")
+                    
+                    # 先查询更新前的状态
+                    select_before_sql = "SELECT routeJobStatus, routeJobStatusDesc FROM packages WHERE packageId = %s"
+                    cursor.execute(select_before_sql, (package_id,))
+                    before_result = cursor.fetchone()
+                    if before_result:
+                        logging.info(f"更新前状态 - packageId: {package_id}, routeJobStatus: {before_result[0]}, routeJobStatusDesc: {before_result[1]}")
+                    else:
+                        logging.warning(f"未找到包裹单 {package_id} 的当前状态")
+                    
+                    # 执行更新
+                    cursor.execute(update_sql, (package_id,))
+                    affected_rows = cursor.rowcount
+                    logging.info(f"SQL执行完成，影响行数: {affected_rows}")
+                    
+                    # 如果第一种方式失败，尝试备用方式
+                    if affected_rows == 0:
+                        logging.warning(f"第一种更新方式失败，尝试备用更新方式...")
+                        try:
+                            # 备用方式：分别更新两个字段
+                            update_status_sql = "UPDATE packages SET routeJobStatus = %s WHERE packageId = %s"
+                            update_desc_sql = "UPDATE packages SET routeJobStatusDesc = %s WHERE packageId = %s"
+                            
+                            cursor.execute(update_status_sql, ('PACKAGES_ZUOFEI', package_id))
+                            status_affected = cursor.rowcount
+                            logging.info(f"更新routeJobStatus影响行数: {status_affected}")
+                            
+                            cursor.execute(update_desc_sql, ('已作废', package_id))
+                            desc_affected = cursor.rowcount
+                            logging.info(f"更新routeJobStatusDesc影响行数: {desc_affected}")
+                            
+                            affected_rows = status_affected + desc_affected
+                            logging.info(f"备用更新方式总影响行数: {affected_rows}")
+                            
+                        except Exception as backup_e:
+                            logging.error(f"备用更新方式也失败: {backup_e}")
+                            affected_rows = 0
+                     
+                    if affected_rows > 0:
+                        # 验证更新结果
+                        select_after_sql = "SELECT routeJobStatus, routeJobStatusDesc FROM packages WHERE packageId = %s"
+                        cursor.execute(select_after_sql, (package_id,))
+                        after_result = cursor.fetchone()
+                        if after_result:
+                            logging.info(f"更新后状态 - packageId: {package_id}, routeJobStatus: {after_result[0]}, routeJobStatusDesc: {after_result[1]}")
+                             
+                            # 检查字段是否真的更新了
+                            if after_result[0] == 'PACKAGES_ZUOFEI' and after_result[1] == '已作废':
+                                logging.info(f"✅ 包裹单 {package_id} 状态更新成功")
+                                db_success_ids.append(package_id)
+                            else:
+                                logging.warning(f"⚠️ 包裹单 {package_id} 状态更新异常: routeJobStatus={after_result[0]}, routeJobStatusDesc={after_result[1]}")
+                                # 尝试手动修复
+                                try:
+                                    logging.info(f"尝试手动修复包裹单 {package_id} 的状态...")
+                                    fix_sql = "UPDATE packages SET routeJobStatus = 'PACKAGES_ZUOFEI', routeJobStatusDesc = '已作废' WHERE packageId = %s"
+                                    cursor.execute(fix_sql, (package_id,))
+                                    if cursor.rowcount > 0:
+                                        logging.info(f"手动修复成功: {package_id}")
+                                        db_success_ids.append(package_id)
+                                    else:
+                                        logging.error(f"手动修复失败: {package_id}")
+                                        db_failed_ids.append(package_id)
+                                except Exception as fix_e:
+                                    logging.error(f"手动修复异常: {fix_e}")
+                                    db_failed_ids.append(package_id)
+                        else:
+                            logging.error(f"❌ 无法验证包裹单 {package_id} 的更新结果")
+                            db_failed_ids.append(package_id)
+                    else:
+                        db_failed_ids.append(package_id)
+                        logging.warning(f"本地数据库包裹单不存在或更新失败: {package_id}")
+                        
+                        # 检查包裹单是否存在
+                        try:
+                            check_sql = "SELECT COUNT(*) FROM packages WHERE packageId = %s"
+                            cursor.execute(check_sql, (package_id,))
+                            exists_count = cursor.fetchone()[0]
+                            logging.info(f"包裹单 {package_id} 在数据库中的存在状态: {exists_count}")
+                        except Exception as check_e:
+                            logging.error(f"检查包裹单存在状态失败: {check_e}")
+                         
+                except Exception as e:
+                    db_failed_ids.append(package_id)
+                    logging.error(f"更新本地数据库包裹单 {package_id} 状态时发生错误: {e}")
+                    logging.error(f"错误类型: {type(e).__name__}")
+                    import traceback
+                    logging.error(f"错误堆栈: {traceback.format_exc()}")
+            
+            # 提交事务
+            conn.commit()
+            
+            # 关闭数据库连接
+            cursor.close()
+            conn.close()
+            
+            # 合并结果：远程接口成功但本地数据库更新失败的包裹单
+            final_success_ids = [pid for pid in all_success_ids if pid not in db_failed_ids]
+            final_failed_ids = all_failed_ids + db_failed_ids
+            
+            logging.info(f"本地数据库更新完成: 成功 {len(final_success_ids)} 个，失败 {len(final_failed_ids)} 个")
+        else:
+            # 没有远程接口调用成功的包裹单
+            final_success_ids = []
+            final_failed_ids = all_failed_ids
+            logging.warning("没有远程接口调用成功的包裹单，跳过本地数据库更新")
+        
+        # 构建最终返回结果
+        result = {
+            "success": len(final_success_ids) > 0,
+            "success_count": len(final_success_ids),
+            "failed_count": len(final_failed_ids),
+            "success_ids": final_success_ids,
+            "failed_ids": final_failed_ids,
+            "api_results": all_api_results  # 包含所有远程接口调用的详细结果
+        }
+        
+        if final_failed_ids:
+            result["msg"] = f"部分包裹单作废失败: {final_failed_ids}"
+            if len(final_success_ids) > 0:
+                result["msg"] = f"成功作废 {len(final_success_ids)} 个包裹单，失败 {len(final_failed_ids)} 个"
+        else:
+            result["msg"] = "所有包裹单作废成功"
+            
+        logging.info(f"包裹单作废操作完成: {result['msg']}")
+        return result
+        
+    except Exception as e:
+        logging.error(f"作废包裹单时发生异常: {e}")
+        return {
+            "success": False,
+            "msg": f"作废包裹单操作失败: {str(e)}",
+            "success_count": 0,
+            "failed_count": len(package_ids),
+            "success_ids": [],
+            "failed_ids": package_ids,
+            "api_results": []
+        }
+
+
+def get_pending_orders_from_packages(package_ids):
+    """
+    从作废的包裹单中获取待发货的订单（status=0）
+    
+    Args:
+        package_ids (list): 包裹号数组
+    
+    Returns:
+        list: 待发货的订单列表
     """
     try:
         # 获取数据库连接
         conn = get_db_connection()
         cursor = conn.cursor()
         
-        success_ids = []
-        failed_ids = []
+        # 查询作废包裹单中的订单信息
+        query_sql = """
+            SELECT DISTINCT o.*
+            FROM orders o
+            INNER JOIN packages p ON JSON_CONTAINS(p.orders, JSON_OBJECT('subOrderId', o.subOrderId))
+            WHERE p.packageId IN ({})
+            AND o.status = 0
+        """.format(','.join(['%s'] * len(package_ids)))
         
-        for package_id in package_ids:
-            try:
-                # 删除包裹单数据
-                delete_sql = "DELETE FROM packages WHERE packageId = %s"
-                cursor.execute(delete_sql, (package_id,))
-                
-                if cursor.rowcount > 0:
-                    success_ids.append(package_id)
-                    logging.info(f"成功删除包裹单: {package_id}")
-                else:
-                    failed_ids.append(package_id)
-                    logging.warning(f"包裹单不存在或删除失败: {package_id}")
-                    
-            except Exception as e:
-                failed_ids.append(package_id)
-                logging.error(f"删除包裹单 {package_id} 时发生错误: {e}")
+        cursor.execute(query_sql, package_ids)
+        pending_orders = []
         
-        # 提交事务
-        conn.commit()
+        for row in cursor.fetchall():
+            # 获取列名
+            columns = [desc[0] for desc in cursor.description]
+            # 构建订单字典
+            order_dict = dict(zip(columns, row))
+            pending_orders.append(order_dict)
         
-        result = {
-            "success": True,
-            "success_count": len(success_ids),
-            "failed_count": len(failed_ids),
-            "success_ids": success_ids,
-            "failed_ids": failed_ids
-        }
+        # 关闭数据库连接
+        cursor.close()
+        conn.close()
         
-        if failed_ids:
-            result["success"] = False
-            result["msg"] = f"部分包裹单删除失败: {failed_ids}"
-        else:
-            result["msg"] = "所有包裹单删除成功"
-            
-        return result
+        logging.info(f"从作废包裹单中获取到 {len(pending_orders)} 个待发货订单")
+        return pending_orders
         
     except Exception as e:
-        logging.error(f"删除包裹单时发生数据库错误: {e}")
+        logging.error(f"获取待发货订单失败: {e}")
+        return []
+
+
+def create_new_packages_for_pending_orders(pending_orders):
+    """
+    为待发货的订单创建新的包裹单
+    
+    Args:
+        pending_orders (list): 待发货的订单列表
+    
+    Returns:
+        dict: 创建结果
+    """
+    try:
+        if not pending_orders:
+            return {
+                "success": True,
+                "msg": "没有待发货的订单需要创建包裹单",
+                "created_packages": []
+            }
+        
+        # 按groupTag、deliveryTime和size进行分组
+        groups = {}
+        for order in pending_orders:
+            group_tag = order.get('groupTag', '')
+            delivery_time = order.get('deliveryTime', '')
+            size = order.get('size', '').strip()
+            
+            # 大尺寸订单单独处理
+            if size == "大":
+                group_key = f"large_{order['subOrderId']}"
+                if group_key not in groups:
+                    groups[group_key] = []
+                groups[group_key].append(order)
+            else:
+                # 普通尺寸订单按规则分组
+                group_key = f"{group_tag}_{delivery_time}_{size}"
+                if group_key not in groups:
+                    groups[group_key] = []
+                groups[group_key].append(order)
+        
+        # 生成新的groupId
+        from datetime import datetime
+        now = datetime.now()
+        now_str = now.strftime('%y%m%d%H%M')
+        
+        created_packages = []
+        group_idx = 1
+        
+        for group_key, group_orders in groups.items():
+            group_id = f"{now_str}{group_idx:04d}"
+            group_idx += 1
+            
+            # 构建group数据
+            group_data = {
+                "groupId": group_id,
+                "orders": [{"subOrderId": order['subOrderId']} for order in group_orders],
+                "deliveryTime": group_orders[0].get('deliveryTime', ''),
+                "size": group_orders[0].get('size', ''),
+                "groupType": "large_size" if group_orders[0].get('size', '') == "大" else "normal_size"
+            }
+            
+            # 调用create_package接口创建包裹单
+            try:
+                create_result = create_package([group_data])
+                
+                if create_result.get('success') and 'data' in create_result:
+                    package_data = create_result['data']
+                    if isinstance(package_data, list) and package_data:
+                        package_id = package_data[0].get('packageId')
+                    elif isinstance(package_data, dict):
+                        package_id = package_data.get('packageId')
+                    else:
+                        package_id = None
+                    
+                    if package_id:
+                        # 创建包裹单成功后，先查询包裹单获取完整数据，然后保存到数据库
+                        try:
+                            logging.info(f"包裹单 {package_id} 创建成功，开始查询完整数据...")
+                            
+                            query_result = query_package(package_ids=[package_id])
+                            
+                            if query_result.get('success') and 'data' in query_result:
+                                package_data = query_result['data']
+                                if isinstance(package_data, list) and package_data:
+                                    full_package = package_data[0]
+                                elif isinstance(package_data, dict):
+                                    full_package = package_data
+                                else:
+                                    full_package = None
+                                
+                                if full_package:
+                                    # 保存到数据库
+                                    logging.info(f"获取到包裹单 {package_id} 的完整数据，开始保存到数据库...")
+                                    save_packages_to_db([full_package])
+                                    logging.info(f"新创建的包裹单 {package_id} 已成功保存到数据库")
+                                else:
+                                    logging.warning(f"未能获取包裹单 {package_id} 的完整数据")
+                            else:
+                                logging.warning(f"查询包裹单 {package_id} 失败: {query_result.get('message', '未知错误')}")
+                                
+                        except Exception as e:
+                            logging.error(f"保存包裹单 {package_id} 到数据库时发生异常: {e}")
+                        
+                        created_packages.append({
+                            "groupId": group_id,
+                            "packageId": package_id,
+                            "orders_count": len(group_orders),
+                            "status": "success"
+                        })
+                        logging.info(f"成功创建新包裹单: {package_id}，groupId: {group_id}")
+                    else:
+                        created_packages.append({
+                            "groupId": group_id,
+                            "packageId": None,
+                            "orders_count": len(group_orders),
+                            "status": "failed",
+                            "error": "未获取到packageId"
+                        })
+                        logging.error(f"创建包裹单成功但未获取到packageId: {create_result}")
+                else:
+                    created_packages.append({
+                        "groupId": group_id,
+                        "packageId": None,
+                        "orders_count": len(group_orders),
+                        "status": "failed",
+                        "error": create_result.get('message', '创建包裹单失败')
+                    })
+                    logging.error(f"创建包裹单失败: {create_result}")
+                    
+            except Exception as e:
+                created_packages.append({
+                    "groupId": group_id,
+                    "packageId": None,
+                    "orders_count": len(group_orders),
+                    "status": "failed",
+                    "error": str(e)
+                })
+                logging.error(f"调用create_package接口异常: {e}")
+                continue
+        
+        return {
+            "success": True,
+            "msg": f"成功处理 {len(pending_orders)} 个待发货订单，创建了 {len([p for p in created_packages if p['status'] == 'success'])} 个新包裹单",
+            "created_packages": created_packages
+        }
+        
+    except Exception as e:
+        logging.error(f"为待发货订单创建包裹单失败: {e}")
         return {
             "success": False,
-            "msg": f"数据库操作失败: {str(e)}",
-            "success_count": 0,
-            "failed_count": len(package_ids),
-            "success_ids": [],
-            "failed_ids": package_ids
+            "msg": f"为待发货订单创建包裹单失败: {e}",
+            "created_packages": []
         }
-    finally:
-        if 'cursor' in locals():
-            cursor.close()
-        if 'conn' in locals():
-            conn.close()

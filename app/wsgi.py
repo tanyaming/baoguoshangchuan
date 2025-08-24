@@ -12,7 +12,8 @@ try:
     from .api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
     from .storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db,
                          get_package_by_id, get_orders_by_suborder_ids, verify_user_login,
-                         get_package_stats_by_date, get_all_lane_numbers, delete_packages_from_db)
+                         get_package_stats_by_date, get_all_lane_numbers,
+                         update_packages_status_to_zuofei)
     from .utils import setup_logging
     from .main import update_package_data
 except ImportError:
@@ -20,7 +21,8 @@ except ImportError:
     from api_client import fetch_orders, create_package, ship_package, query_package, print_waybill
     from storage import (save_orders_to_db, save_packages_to_db, get_packages_from_db,
                         get_package_by_id, get_orders_by_suborder_ids, verify_user_login,
-                        get_package_stats_by_date, get_all_lane_numbers, delete_packages_from_db)
+                        get_package_stats_by_date, get_all_lane_numbers ,
+                        update_packages_status_to_zuofei)
     from utils import setup_logging
     from main import update_package_data
 
@@ -313,14 +315,14 @@ def api_ship_package():
             # 更新包裹数据
             update_package_data(package_ids)
             return jsonify({
-                "code":"-1001",
+               "code": result.get('code', ''),
                 "success": True,
                 "msg": "包裹发货成功",
                 "data": result.get('data', [])
             })
         else:
             return jsonify({
-                "code":result.get('code', ''), #失败的话-1001是取消订单 
+                "code": result.get('code', ''),
                 "success": False,
                 "msg": result.get('message', '包裹发货失败'),
                 "data": result.get('data', [])
@@ -331,14 +333,16 @@ def api_ship_package():
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
 
 
+
+#作废包裹单，如果包裹单中还有未取消的订单则把剩余的订单创建新的包裹单，
 @app.route('/api/delete_packages', methods=['POST'])
 def api_delete_packages():
     """
-    删除包裹单接口
+    作废包裹单接口
     请求参数：
       - packageIds: 包裹号数组，如 ["ME123456", "ME789012"]
-      - force: 是否强制删除（可选），默认false
-    返回：删除结果数据
+      - force: 是否强制作废（可选），默认false
+    返回：作废结果数据，包含未取消的包裹单数组
     """
     try:
         # 获取请求参数
@@ -347,7 +351,7 @@ def api_delete_packages():
             return jsonify({"success": False, "msg": "请求参数格式错误"}), 400
 
         package_ids = data.get('packageIds')
-        force_delete = data.get('force', False)
+        force_zuofei = data.get('force', False)
 
         # 参数验证
         if not package_ids:
@@ -364,36 +368,42 @@ def api_delete_packages():
             if not isinstance(package_id, str) or not package_id.strip():
                 return jsonify({"success": False, "msg": "包裹号格式不正确"}), 400
 
-        # 调用删除包裹单函数
-        result = delete_packages_from_db(package_ids)
+        # 调用更新包裹单状态为作废的函数
+        result = update_packages_status_to_zuofei(package_ids)
+
+        # 获取未取消的包裹单（远程接口调用成功的包裹单）
+        uncancelled_packages = result.get('success_ids', [])
 
         # 返回结果
         if result.get('success'):
             return jsonify({
                 "success": True,
-                "msg": result.get('msg', '包裹单删除成功'),
+                "msg": result.get('msg', '包裹单作废成功'),
                 "data": {
                     "success_count": result.get('success_count', 0),
-                    "success_ids": result.get('success_ids', []),
                     "failed_count": result.get('failed_count', 0),
-                    "failed_ids": result.get('failed_ids', [])
+                    "success_ids": result.get('success_ids', []),
+                    "failed_ids": result.get('failed_ids', []),
+                    "uncancelled_packages": uncancelled_packages  # 未取消的包裹单数组
                 }
             })
         else:
             return jsonify({
                 "success": False,
-                "msg": result.get('msg', '包裹单删除失败'),
+                "msg": result.get('msg', '包裹单作废失败'),
                 "data": {
                     "success_count": result.get('success_count', 0),
-                    "success_ids": result.get('success_ids', []),
                     "failed_count": result.get('failed_count', 0),
-                    "failed_ids": result.get('failed_ids', [])
+                    "success_ids": result.get('success_ids', []),
+                    "failed_ids": result.get('failed_ids', []),
+                    "uncancelled_packages": uncancelled_packages  # 未取消的包裹单数组
                 }
             })
 
     except Exception as e:
-        logging.error(f"删除包裹单接口异常: {e}")
+        logging.error(f"作废包裹单接口异常: {e}")
         return jsonify({"success": False, "msg": "服务器内部错误"}), 500
+
 
 
 # WSGI 应用对象，供 Gunicorn 使用
