@@ -152,24 +152,25 @@ def api_get_packages():
 @app.route('/api/package_stats_today', methods=['GET'])
 def api_package_stats_today():
     """
-    返回当日待出库的包裹数量，已出库的包裹数量，以及当日总包裹数
+    返回包裹统计数据
+    新业务规则：
+    - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点）
+    - 待出库：当日创建的包裹中，状态为待出库的数量
+    - 已出库：当日创建的包裹中，状态为已出库的数量
+
     参数：
       - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
     返回：
-      - pending_count: 待出库包裹数量
-      - shipped_count: 已出库包裹数量  
-      - total_count: 总包裹数量
+      - pending_count: 待出库包裹数量（当日创建的WAIT_VENDOR_SEND状态的包裹）
+      - shipped_count: 已出库包裹数量（当日创建的非WAIT_VENDOR_SEND状态的包裹）
+      - total_count: 总包裹数量（当日创建的包裹总数）
       - warehouse_info: 仓库信息（如果指定了warehouseId）
     """
     try:
         warehouseId = request.args.get('warehouseId', '')
-        # 获取当天的起止时间
-        now = datetime.now()
-        start_of_day = datetime(now.year, now.month, now.day, 0, 0, 0)
-        end_of_day = datetime(now.year, now.month, now.day, 23, 59, 59)
 
-        # 调用get_package_stats_by_date函数获取统计数据
-        stats = get_package_stats_by_date(warehouseId, start_of_day, end_of_day)
+        # 调用get_package_stats_by_date函数获取统计数据（不再传递日期参数）
+        stats = get_package_stats_by_date(warehouseId)
 
         response_data = {
             "pending_count": stats.get('pending_count', 0),
@@ -181,7 +182,7 @@ def api_package_stats_today():
         if warehouseId:
             response_data["warehouse_info"] = {
                 "warehouseId": warehouseId,
-                "query_date": now.strftime('%Y-%m-%d')
+                "query_scope": "当日创建的包裹（从前一日22点到本日22点）"
             }
         
         return jsonify({

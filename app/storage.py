@@ -32,20 +32,24 @@ def clean_order(order):
 def save_orders_to_db(orders: List[Dict]):
     if not orders:
         logging.info("无订单需要保存。")
-        return
+        return orders  # 返回原始数据
+    
     conn = get_db_connection()
     if not conn:
         logging.error("无法连接数据库，订单未保存。")
-        return
+        return orders  # 返回原始数据
+    
+    updated_orders = []  # 存储更新后的订单数据
+    
     try:
         cursor = conn.cursor()
         create_orders_table(cursor)
         saved_count = 0
+        
         for order in orders:
             cleaned_order = clean_order(order)
-
-            # 🔥 新增：根据itemNo查询producttab表获取商品信息
             item_no = cleaned_order.get('itemNo')
+            
             if item_no:
                 try:
                     # 🔍 调试1: 检查producttab表是否存在
@@ -119,20 +123,16 @@ def save_orders_to_db(orders: List[Dict]):
                     
                     # 如果有查询结果，使用它
                     if product_info:
-                        # 将查询到的商品信息添加到订单数据中
                         cleaned_order['sku'] = product_info[0] or ''
                         cleaned_order['product_base_code'] = product_info[1] or ''
                         cleaned_order['lane_number'] = product_info[2] or ''
                         cleaned_order['size'] = product_info[3] or ''
                     else:
-                        # 如果没找到商品信息，设置默认值
+                        # 设置默认值
                         cleaned_order['sku'] = cleaned_order.get('sku', '')
                         cleaned_order['product_base_code'] = ''
                         cleaned_order['lane_number'] = '未分配'
                         cleaned_order['size'] = ''
-                        
-                        print(f"+++++++++++++未找到商品信息，使用默认值")
-                        logging.warning(f"未找到商品信息: itemNo={item_no}")
                         
                 except Exception as e:
                     # 查询失败时设置默认值
@@ -140,21 +140,16 @@ def save_orders_to_db(orders: List[Dict]):
                     cleaned_order['product_base_code'] = ''
                     cleaned_order['lane_number'] = ''
                     cleaned_order['size'] = ''
-                    
-                    print(f"+++++++++++++查询异常: {e}")
                     logging.error(f"查询商品信息失败: itemNo={item_no}, 错误: {e}")
             else:
-                print("+++++++++++++itemNo为空，跳过商品信息查询")
                 # 如果没有itemNo，设置默认值
                 cleaned_order['sku'] = cleaned_order.get('sku', '')
                 cleaned_order['product_base_code'] = ''
                 cleaned_order['lane_number'] = ''
                 cleaned_order['size'] = ''
             
+            # 保存到数据库
             try:
-                print("+++++++++++++cleaned_order", cleaned_order)
-                
-                # �� 修复：去掉最后的反引号，改为普通括号
                 cursor.execute(
                     """
                     REPLACE INTO orders (
@@ -174,14 +169,26 @@ def save_orders_to_db(orders: List[Dict]):
                     cleaned_order
                 )
                 saved_count += 1
+                
+                # 将更新后的订单数据添加到结果列表
+                updated_orders.append(cleaned_order)
+                
             except Exception as e:
                 logging.error(f"保存订单失败: {cleaned_order.get('orderId')}，原因: {e}")
+                # 即使保存失败，也要添加到结果列表（使用原始数据）
+                updated_orders.append(order)
+        
         conn.commit()
         logging.info(f"本次共保存订单数: {saved_count}")
+        
     except Exception as e:
         logging.error(f"批量保存订单失败: {e}")
+        # 出错时返回原始数据
+        return orders
     finally:
         close_db_connection(conn)
+    
+    return updated_orders  # 返回更新后的订单数据
 
 def save_packages_to_db(packages: List[Dict]):
     if not packages:
