@@ -343,42 +343,42 @@ def job():
                                     "orders": [{"subOrderId": sid} for sid in sub_order_ids]
                                 }
                                 # 重新创建包裹单
-                        #         new_create_package_result = create_package([new_group])
+                                new_create_package_result = create_package([new_group])
                
-                        #         if new_create_package_result.get('success') and 'data' in new_create_package_result:
-                        #             # 兼容返回为数组或单对象
-                        #             data = new_create_package_result['data']
-                        #             if isinstance(data, list) and data:
-                        #                 package_id = data[0].get('packageId')
-                        #             elif isinstance(data, dict):
-                        #                 package_id = data.get('packageId')
-                        #             else:
-                        #                 package_id = None
-                        #             if package_id:
-                        #                 package_ids.append(package_id)
-                        #             else:
-                        #                 logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
+                                if new_create_package_result.get('success') and 'data' in new_create_package_result:
+                                    # 兼容返回为数组或单对象
+                                    data = new_create_package_result['data']
+                                    if isinstance(data, list) and data:
+                                        package_id = data[0].get('packageId')
+                                    elif isinstance(data, dict):
+                                        package_id = data.get('packageId')
+                                    else:
+                                        package_id = None
+                                    if package_id:
+                                        package_ids.append(package_id)
+                                    else:
+                                        logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
                                 
-                        #         else:
-                        #             logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
+                                else:
+                                    logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
 
-                        # elif code == "9982" and 'groupId' in item: #包裹已经创建
+                        elif code == "9982" and 'groupId' in item: #包裹已经创建
                            
-                        #     package_ids = extract_package_numbers(item.get('message', ''))
-                        # else:                                             # 其他情况 包裹创建失败
-                        #     logger.info(f"********************包裹创建失败 返回内容：{item.get('message')}")
-                        #     continue
-                        # # 优先按packageId查询，其次按subOrderId查询
-                        # if package_ids:
-                        #     update_package_data(package_ids)
-                        #     # query_package_result = query_package(package_ids=package_ids)
-                        #     # logger.info(query_package_result)
-                        #     # if query_package_result.get('success') and 'data' in query_package_result:#
-                        #     #     save_packages_to_db(query_package_result['data'])
-                        #     # else:
-                        #     #     logger.info("未能成功获取包裹单数据，返回内容：")
-                        # else: # 如果package_ids为空，则按合单号查询
-                        #     logger.info("package_ids为空，")
+                            package_ids = extract_package_numbers(item.get('message', ''))
+                        else:                                             # 其他情况 包裹创建失败
+                            logger.info(f"********************包裹创建失败 返回内容：{item.get('message')}")
+                            continue
+                        # 优先按packageId查询，其次按subOrderId查询
+                        if package_ids:
+                            update_package_data(package_ids)
+                            # query_package_result = query_package(package_ids=package_ids)
+                            # logger.info(query_package_result)
+                            # if query_package_result.get('success') and 'data' in query_package_result:#
+                            #     save_packages_to_db(query_package_result['data'])
+                            # else:
+                            #     logger.info("未能成功获取包裹单数据，返回内容：")
+                        else: # 如果package_ids为空，则按合单号查询
+                            logger.info("package_ids为空，")
                             
 
                 else: 
