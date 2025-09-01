@@ -578,11 +578,11 @@ def create_hedan_group(orders,now)->list:
 def job():
 
     now = get_current_time()
-    # 判断是否为每日23:01的强制执行
-    if now.strftime('%H:%M') == '23:01':
+    # 判断是否为每日21:59:59的强制执行
+    if now.strftime('%H:%M:%S') == '21:59:59':
         end_time = now.replace(second=0, microsecond=0)
-        begin_time = end_time - timedelta(minutes=5)
-        logging.info("当前为每日23:01分强制执行任务。")
+        begin_time = get_last_fetch_time() 
+        logging.info("当前为每日21:59:59分强制执行任务。")
     else:
         # 优化：用上次拉取的结束时间作为本次的开始时间
         begin_time = get_last_fetch_time()
@@ -595,12 +595,10 @@ def job():
     updated_orders = save_orders(orders)
     logging.info(f"已保存 {len(updated_orders)} 条订单。")
     logging.info(f"本次同步任务完成，总计保存订单数: {len(updated_orders)}")
-    # 只要不是23:01的强制任务，都更新拉取时间
-    if now.strftime('%H:%M') != '23:01':
-        set_last_fetch_time(end_time)
+    
+    set_last_fetch_time(end_time) # 更新拉取时间
 
         
-
     # 合单分组创建 - 使用更新后的订单数据
     if updated_orders:
         create_groups = create_hedan_group(updated_orders, now)
@@ -810,7 +808,7 @@ def main():
     try:
         job()  # 立即执行一次，方便调试
         schedule.every(5).minutes.do(job)
-        schedule.every().day.at("23:01").do(job)
+        schedule.every().day.at("21:59:59").do(job)
         logging.info("订单同步服务启动。")
     except Exception as e:
         logging.error(f"启动定时任务失败: {e}")
