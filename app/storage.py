@@ -294,6 +294,30 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
             base_where_clauses.append("p.warehouseId=%s")
             base_params.append(warehouseId)
 
+        # 添加时间过滤条件：如果routeJobStatus为PACKAGES_ZUOFEI，只获取前一日22时至今日22时的数据
+        if routeJobStatus == 'PACKAGES_ZUOFEI':
+            now = datetime.now()
+            
+            if now.hour >= 22:
+                # 当前时间>=22点，统计周期是今天22点到明天22点
+                cycle_start = datetime(now.year, now.month, now.day, 22, 0, 0)
+                cycle_end = cycle_start + timedelta(days=1)
+            else:
+                # 当前时间<22点，统计周期是昨天22点到今天22点
+                cycle_end = datetime(now.year, now.month, now.day, 22, 0, 0)
+                cycle_start = cycle_end - timedelta(days=1)
+
+            logging.info(f"作废包裹时间过滤范围: {cycle_start} 到 {cycle_end}")
+
+            # 将时间范围转换为groupId的前缀格式
+            cycle_start_prefix = cycle_start.strftime('%y%m%d%H%M')
+            cycle_end_prefix = cycle_end.strftime('%y%m%d%H%M')
+
+            base_where_clauses.append("LEFT(groupId, 11) >= %s")
+            base_where_clauses.append("LEFT(groupId, 11) < %s")
+            base_params.append(cycle_start_prefix)
+            base_params.append(cycle_end_prefix)
+
         # 第一步：查询所有符合基础条件的包裹（不分页，用于排序）
         base_sql = "SELECT * FROM packages"
         if base_where_clauses:
@@ -666,7 +690,7 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
             cycle_end = datetime(now.year, now.month, now.day, 22, 0, 0)
             cycle_start = cycle_end - timedelta(days=1)
 
-        logging.info(f"统计时间范围: {cycle_start} 到 {cycle_end}")
+        #logging.info(f"统计时间范围: {cycle_start} 到 {cycle_end}")
 
 
         # 将时间范围转换为groupId的前缀格式
@@ -766,7 +790,7 @@ def get_all_lane_numbers(warehouse_id=''):
         cursor.execute(packages_sql, warehouse_params)
         packages = cursor.fetchall()
         
-        logging.info(f"查询到 {len(packages)} 个包裹单，仓库ID: {warehouse_id}")
+        #logging.info(f"查询到 {len(packages)} 个包裹单，仓库ID: {warehouse_id}")
         
         lane_combinations = []
         
@@ -786,7 +810,7 @@ def get_all_lane_numbers(warehouse_id=''):
                 elif isinstance(order, str):
                     sub_order_ids.append(order)
             
-            logging.info(f"包裹 {pkg['packageId']} 包含 {len(sub_order_ids)} 个订单")
+            #logging.info(f"包裹 {pkg['packageId']} 包含 {len(sub_order_ids)} 个订单")
             
             # 查询这些订单的货道号，仅查询status=0的订单
             if sub_order_ids:
@@ -800,7 +824,7 @@ def get_all_lane_numbers(warehouse_id=''):
                 cursor.execute(products_sql, params)
                 products = cursor.fetchall()
                 
-                logging.info(f"查询到 {len(products)} 个订单记录")
+                #logging.info(f"查询到 {len(products)} 个订单记录")
                 
                 # 收集有效的货道号首字母
                 lane_initials = []
@@ -811,8 +835,6 @@ def get_all_lane_numbers(warehouse_id=''):
                         initial = lane_no.strip()[0]
                         if initial.isalpha():
                             lane_initials.append(initial)
-                
-                logging.info(f"提取到的有效货道号首字母: {lane_initials}")
                 
                 # 去重并排序
                 unique_initials = sorted(list(set(lane_initials)))
