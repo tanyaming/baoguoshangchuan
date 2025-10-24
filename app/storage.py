@@ -127,19 +127,21 @@ def save_orders_to_db(orders: List[Dict]):
                         cleaned_order['product_base_code'] = product_info[1] or ''
                         cleaned_order['lane_number'] = product_info[2] or ''
                         cleaned_order['size'] = product_info[3] or ''
+                        cleaned_order['count'] = product_info[4] or ''
                     else:
                         # 设置默认值
                         cleaned_order['sku'] = cleaned_order.get('sku', '')
                         cleaned_order['product_base_code'] = ''
                         cleaned_order['lane_number'] = '未分配'
                         cleaned_order['size'] = ''
-                        
+                        cleaned_order['count'] = ''
                 except Exception as e:
                     # 查询失败时设置默认值
                     cleaned_order['sku'] = cleaned_order.get('sku', '')
                     cleaned_order['product_base_code'] = ''
                     cleaned_order['lane_number'] = ''
                     cleaned_order['size'] = ''
+                    cleaned_order['count'] = ''
                     logging.error(f"查询商品信息失败: itemNo={item_no}, 错误: {e}")
             else:
                 # 如果没有itemNo，设置默认值
@@ -147,6 +149,7 @@ def save_orders_to_db(orders: List[Dict]):
                 cleaned_order['product_base_code'] = ''
                 cleaned_order['lane_number'] = ''
                 cleaned_order['size'] = ''
+                cleaned_order['count'] = ''
             
             # 保存到数据库
             try:
@@ -154,13 +157,13 @@ def save_orders_to_db(orders: List[Dict]):
                     """
                     REPLACE INTO orders (
                         orderId, subOrderId, vendorCode, vendorName, orderDate, skuSn, itemNo, productName, receiver, phone,
-                        storeNo, storeName, skuContent, isRxDrug, qty, billOfLading, deliveryTime, totalSubOrderAmt, price,
+                        storeNo, storeName, skuContent, isRxDrug, qty, count, billOfLading, deliveryTime, totalSubOrderAmt, price,
                         storeAmt, platformAmt, settlementAmt, totalStoreAmt, totalPlatformAmt, totalSettlementAmt, ticketBearerAmt,
                         parkId, parkName, warehouseId, warehouseName, status, statusDesc, packageType, packageTypeDesc, groupTag,
                         accountDate, salesUnitsQty, firstCategoryId, firstCategoryName, sku, product_base_code, lane_number, size
                     ) VALUES (
                         %(orderId)s, %(subOrderId)s, %(vendorCode)s, %(vendorName)s, %(orderDate)s, %(skuSn)s, %(itemNo)s, %(productName)s, %(receiver)s, %(phone)s,
-                        %(storeNo)s, %(storeName)s, %(skuContent)s, %(isRxDrug)s, %(qty)s, %(billOfLading)s, %(deliveryTime)s, %(totalSubOrderAmt)s, %(price)s,
+                        %(storeNo)s, %(storeName)s, %(skuContent)s, %(isRxDrug)s, %(qty)s, %(count)s, %(billOfLading)s, %(deliveryTime)s, %(totalSubOrderAmt)s, %(price)s,
                         %(storeAmt)s, %(platformAmt)s, %(settlementAmt)s, %(totalStoreAmt)s, %(totalPlatformAmt)s, %(totalSettlementAmt)s, %(ticketBearerAmt)s,
                         %(parkId)s, %(parkName)s, %(warehouseId)s, %(warehouseName)s, %(status)s, %(statusDesc)s, %(packageType)s, %(packageTypeDesc)s, %(groupTag)s,
                         %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s, %(sku)s, %(product_base_code)s, %(lane_number)s, %(size)s

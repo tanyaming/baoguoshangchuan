@@ -19,6 +19,7 @@ def create_orders_table(cursor):
             skuContent VARCHAR(32),
             isRxDrug BOOLEAN,
             qty INT,
+            count INT,
             billOfLading INT,
             deliveryTime VARCHAR(32),
             totalSubOrderAmt BIGINT,
@@ -44,7 +45,6 @@ def create_orders_table(cursor):
             firstCategoryId INT,
             firstCategoryName VARCHAR(32),
             sku VARCHAR(32),
-            product_base_code VARCHAR(32),
             lane_number VARCHAR(16),
             size VARCHAR(6)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
