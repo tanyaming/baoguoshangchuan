@@ -775,7 +775,9 @@ def get_all_lane_numbers(warehouse_id=''):
         return []
     
     try:
-        cursor = conn.cursor(dictionary=True)
+        # 使用缓冲游标以避免执行新查询前上一次结果未完全读取导致的
+        # "Unread result found" 错误
+        cursor = conn.cursor(dictionary=True, buffered=True)
         
         # 构建仓库条件
         warehouse_condition = ""
