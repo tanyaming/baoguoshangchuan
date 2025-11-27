@@ -154,7 +154,7 @@ def api_package_stats_today():
     """
     返回包裹统计数据
     新业务规则：
-    - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点）
+    - 总包裹数：当日创建的包裹数量（从前一日23点到本日23点）
     - 待出库：当日创建的包裹中，状态为待出库的数量
     - 已出库：当日创建的包裹中，状态为已出库的数量
 
@@ -182,7 +182,7 @@ def api_package_stats_today():
         if warehouseId:
             response_data["warehouse_info"] = {
                 "warehouseId": warehouseId,
-                "query_scope": "当日创建的包裹（从前一日22点到本日22点）"
+                "query_scope": "当日创建的包裹（从前一日23点到本日23点）"
             }
         
         return jsonify({

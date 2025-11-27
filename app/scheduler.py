@@ -182,11 +182,11 @@ def save_orders(orders):
 def job():
 
     now = get_current_time()
-    # 判断是否为每日21:59:59的强制执行
-    if now.strftime('%H:%M:%S') == '21:59:59':
+    # 判断是否为每日22:59:59的强制执行
+    if now.strftime('%H:%M:%S') == '22:59:59':
         end_time = now.replace(second=0, microsecond=0)
         begin_time = get_last_fetch_time()
-        logging.info("当前为每日21:59:59分强制执行任务。")
+        logging.info("当前为每日22:59:59分强制执行任务。")
     else:
         # 优化：用上次拉取的结束时间作为本次的开始时间
         begin_time = get_last_fetch_time()
@@ -386,7 +386,7 @@ def main():
     try:
         job()  # 立即执行一次，方便调试
         schedule.every(5).minutes.do(job)
-        schedule.every().day.at("21:59:59").do(job)
+        schedule.every().day.at("22:59:59").do(job)
         logging.info("订单同步服务启动。")
     except Exception as e:
         logging.error(f"启动定时任务失败: {e}")
