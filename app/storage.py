@@ -293,17 +293,17 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
             base_where_clauses.append("p.warehouseId=%s")
             base_params.append(warehouseId)
 
-        # 添加时间过滤条件：如果routeJobStatus为PACKAGES_ZUOFEI，只获取前一日23时至今日23时的数据
+        # 添加时间过滤条件：如果routeJobStatus为PACKAGES_ZUOFEI，只获取前一日22时至今日22时的数据
         if routeJobStatus == 'PACKAGES_ZUOFEI':
             now = datetime.now()
             
-            if now.hour >= 23:
-                # 当前时间>=23点，统计周期是今天23点到明天23点
-                cycle_start = datetime(now.year, now.month, now.day, 23, 0, 0)
+            if now.hour >= 22:
+                # 当前时间>=22点，统计周期是今天22点到明天22点
+                cycle_start = datetime(now.year, now.month, now.day, 22, 0, 0)
                 cycle_end = cycle_start + timedelta(days=1)
             else:
-                # 当前时间<23点，统计周期是昨天23点到今天23点
-                cycle_end = datetime(now.year, now.month, now.day, 23, 0, 0)
+                # 当前时间<22点，统计周期是昨天22点到今天22点
+                cycle_end = datetime(now.year, now.month, now.day, 22, 0, 0)
                 cycle_start = cycle_end - timedelta(days=1)
 
             logging.info(f"作废包裹时间过滤范围: {cycle_start} 到 {cycle_end}")
@@ -660,7 +660,7 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     """
     查询包裹统计数据
     新业务规则：
-    - 总包裹数：当日创建的包裹数量（从前一日23点到本日23点）
+    - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点）
     - 待出库：数据库中，状态routeJobStatus为WAIT_VENDOR_SEND的包裹单数量
     - 已出库：数据库中，状态routeJobStatus为VENDOR_SEND的包裹单数量
 
@@ -680,13 +680,13 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
         
         now = datetime.now()
         
-        if now.hour >= 23:
-            # 当前时间>=23点，统计周期是今天23点到明天23点
-            cycle_start = datetime(now.year, now.month, now.day, 23, 0, 0)
+        if now.hour >= 22:
+            # 当前时间>=22点，统计周期是今天22点到明天22点
+            cycle_start = datetime(now.year, now.month, now.day, 22, 0, 0)
             cycle_end = cycle_start + timedelta(days=1)
         else:
-            # 当前时间<23点，统计周期是昨天23点到今天23点
-            cycle_end = datetime(now.year, now.month, now.day, 23, 0, 0)
+            # 当前时间<22点，统计周期是昨天22点到今天22点
+            cycle_end = datetime(now.year, now.month, now.day, 22, 0, 0)
             cycle_start = cycle_end - timedelta(days=1)
 
         #logging.info(f"统计时间范围: {cycle_start} 到 {cycle_end}")
