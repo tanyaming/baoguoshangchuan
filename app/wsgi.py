@@ -97,6 +97,8 @@ def get_lane_numbers():
 def api_get_packages():
     """
     查询包裹单数据，支持分页和简单条件过滤。
+    当日待发货筛选规则：仅返回deliveryTime为明天的包裹数据
+    例如今天是2025-12-03，则仅返回deliveryTime为2025-12-04的包裹
     参数：
       - limit: 每页条数，默认20
       - offset: 偏移量，默认0

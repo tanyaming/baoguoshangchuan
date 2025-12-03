@@ -95,6 +95,9 @@ def get_lane_numbers():
 def api_get_packages():
     """
     查询包裹单数据，支持分页和简单条件过滤。
+    当日待发货筛选规则：仅返回deliveryTime为明天的包裹数据
+    例如今天是2025-12-03，则仅返回deliveryTime为2025-12-04的包裹
+    
     参数：
       - limit: 每页条数，默认20
       - offset: 偏移量，默认0
@@ -159,16 +162,17 @@ def api_package_stats_today():
     """
     返回包裹统计数据
     新业务规则：
-    - 总包裹数：当日创建的包裹数量（从前一日23点到本日23点）
-    - 待出库：当日创建的包裹中，状态为待出库的数量
-    - 已出库：当日创建的包裹中，状态为已出库的数量
+    - 总包裹数：当日创建的包裹数量（从前一日23点到本日23点），且deliveryTime为明天的包裹
+    - 待出库：状态为WAIT_VENDOR_SEND且deliveryTime为明天的包裹数量
+    - 已出库：状态为VENDOR_SEND且deliveryTime为明天的包裹数量
+    - 当日待发货筛选：仅统计deliveryTime为明天（相对于今天）的包裹
 
     参数：
       - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
     返回：
-      - pending_count: 待出库包裹数量（当日创建的WAIT_VENDOR_SEND状态的包裹）
-      - shipped_count: 已出库包裹数量（当日创建的非WAIT_VENDOR_SEND状态的包裹）
-      - total_count: 总包裹数量（当日创建的包裹总数）
+      - pending_count: 待出库包裹数量（WAIT_VENDOR_SEND状态且deliveryTime为明天的包裹）
+      - shipped_count: 已出库包裹数量（VENDOR_SEND状态且deliveryTime为明天的包裹）
+      - total_count: 总包裹数量（当日创建且deliveryTime为明天的包裹总数）
       - warehouse_info: 仓库信息（如果指定了warehouseId）
     """
     try:
@@ -803,24 +807,24 @@ def save_orders(orders):
     cleaned_orders = [clean_order(order) for order in orders]
     return save_orders_to_db(cleaned_orders)  # 返回更新后的数据
 
-def main():
-    setup_logging()
-    try:
-        job()  # 立即执行一次，方便调试
-        schedule.every(5).minutes.do(job)
-        schedule.every().day.at("22:59:59").do(job)
-        logging.info("订单同步服务启动。")
-    except Exception as e:
-        logging.error(f"启动定时任务失败: {e}")
-        logging.info("继续启动Flask服务...")
+# def main():
+#     setup_logging()
+#     try:
+#         job()  # 立即执行一次，方便调试
+#         schedule.every(5).minutes.do(job)
+#         schedule.every().day.at("22:59:59").do(job)
+#         logging.info("订单同步服务启动。")
+#     except Exception as e:
+#         logging.error(f"启动定时任务失败: {e}")
+#         logging.info("继续启动Flask服务...")
     
-    while True:
-        try:
-            schedule.run_pending()
-            time.sleep(1)
-        except Exception as e:
-            logging.error(f"定时任务执行失败: {e}")
-            time.sleep(5)  # 出错时等待更长时间
+#     while True:
+#         try:
+#             schedule.run_pending()
+#             time.sleep(1)
+#         except Exception as e:
+#             logging.error(f"定时任务执行失败: {e}")
+#             time.sleep(5)  # 出错时等待更长时间
 
 def start_flask():
     app.run(host="0.0.0.0", port=59999, debug=False, use_reloader=False)
@@ -832,7 +836,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "scheduler":
         # 仅启动定时任务
         logger.info("启动定时任务模式...")
-        main()
+        # main()
     elif len(sys.argv) > 1 and sys.argv[1] == "web":
         # 仅启动 Web 服务（适合 Gunicorn）
         logger.info("启动 Web 服务模式...")
@@ -847,5 +851,5 @@ if __name__ == "__main__":
         flask_thread.start()
 
         # 启动定时任务主循环
-        main()
+        # main()
 

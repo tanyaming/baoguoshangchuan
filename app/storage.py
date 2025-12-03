@@ -251,6 +251,8 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
     同时通过orders中的subOrderId查询orders表，获取商品数量和货道号信息。
+    当日待发货筛选规则：仅返回deliveryTime为明天的包裹数据
+    例如今天是2025-12-03，则仅返回deliveryTime为2025-12-04的包裹
     
     注意：为了解决分页场景下的排序问题，采用先排序再分页的策略
 
@@ -293,9 +295,16 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
             base_where_clauses.append("p.warehouseId=%s")
             base_params.append(warehouseId)
 
+        # 添加当日待发货筛选：仅获取deliveryTime为明天的包裹
+        # 例如今天是2025-12-03，则只返回deliveryTime为2025-12-04的包裹
+        now = datetime.now()
+        tomorrow = (now + timedelta(days=1)).strftime('%Y-%m-%d')
+        base_where_clauses.append("DATE(p.deliveryTime) = %s")
+        base_params.append(tomorrow)
+        logging.info(f"当日待发货筛选：仅返回deliveryTime为 {tomorrow} 的包裹")
+
         # 添加时间过滤条件：如果routeJobStatus为PACKAGES_ZUOFEI，只获取前一日22时至今日22时的数据
         if routeJobStatus == 'PACKAGES_ZUOFEI':
-            now = datetime.now()
             
             if now.hour >= 22:
                 # 当前时间>=22点，统计周期是今天22点到明天22点
@@ -660,9 +669,10 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
     """
     查询包裹统计数据
     新业务规则：
-    - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点）
-    - 待出库：数据库中，状态routeJobStatus为WAIT_VENDOR_SEND的包裹单数量
-    - 已出库：数据库中，状态routeJobStatus为VENDOR_SEND的包裹单数量
+    - 总包裹数：当日创建的包裹数量（从前一日22点到本日22点），且deliveryTime为明天的包裹
+    - 待出库：状态routeJobStatus为WAIT_VENDOR_SEND且deliveryTime为明天的包裹单数量
+    - 已出库：状态routeJobStatus为VENDOR_SEND且deliveryTime为明天的包裹单数量
+    - 当日待发货筛选：仅统计deliveryTime为明天（相对于今天）的包裹
 
     :param warehouseId: 仓库ID，如果为空则查询所有仓库
     :param start_time: 开始时间 (datetime对象) - 保留参数以兼容旧调用，但不再使用
@@ -704,6 +714,12 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
             base_where_clauses.append("warehouseId = %s")
             base_params.append(warehouseId)
 
+        # 添加当日待发货筛选：仅获取deliveryTime为明天的包裹
+        tomorrow = (now + timedelta(days=1)).strftime('%Y-%m-%d')
+        base_where_clauses.append("DATE(deliveryTime) = %s")
+        base_params.append(tomorrow)
+        logging.info(f"当日待发货筛选：仅统计deliveryTime为 {tomorrow} 的包裹")
+
         where_clause = " WHERE " + " AND ".join(base_where_clauses)
 
         # 查询总包裹数
@@ -713,9 +729,9 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
         total_count = total_result['total'] if total_result else 0
 
         # 查询待出库包裹数（WAIT_VENDOR_SEND状态）
-        # 注意：这里不限制时间范围，查询数据库中所有WAIT_VENDOR_SEND状态的包裹
-        pending_where_clauses = ["routeJobStatus = %s"]
-        pending_params = ['WAIT_VENDOR_SEND']
+        # 添加当日待发货筛选
+        pending_where_clauses = ["routeJobStatus = %s", "DATE(deliveryTime) = %s"]
+        pending_params = ['WAIT_VENDOR_SEND', tomorrow]
 
         # 添加仓库ID条件
         if warehouseId:
@@ -729,9 +745,9 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
         pending_count = pending_result['pending'] if pending_result else 0
 
         # 查询已出库包裹数（VENDOR_SEND状态）
-        # 注意：这里不限制时间范围，查询数据库中所有VENDOR_SEND状态的包裹
-        shipped_where_clauses = ["routeJobStatus = %s"]
-        shipped_params = ['VENDOR_SEND']
+        # 添加当日待发货筛选
+        shipped_where_clauses = ["routeJobStatus = %s", "DATE(deliveryTime) = %s"]
+        shipped_params = ['VENDOR_SEND', tomorrow]
 
         # 添加仓库ID条件
         if warehouseId:
@@ -766,6 +782,9 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
 def get_all_lane_numbers(warehouse_id=''):
     """
     从数据库查询所有有包裹单的货道号首字母组合
+    当日待发货筛选规则：仅返回deliveryTime为明天的包裹的货道号
+    例如今天是2025-12-03，则仅返回deliveryTime为2025-12-04的包裹的货道号
+    
     :param warehouse_id: 仓库ID，如果为空则查询所有仓库
     :return: 货道号首字母组合列表，去重并排序
     """
@@ -779,17 +798,24 @@ def get_all_lane_numbers(warehouse_id=''):
         # "Unread result found" 错误
         cursor = conn.cursor(dictionary=True, buffered=True)
         
-        # 构建仓库条件
+        # 构建仓库条件和deliveryTime条件
         warehouse_condition = ""
         warehouse_params = []
         if warehouse_id:
             warehouse_condition = "AND warehouseId = %s"
             warehouse_params = [warehouse_id]
         
-        # 查询所有包裹单（根据warehouseId过滤）
-        packages_sql = f"SELECT packageId, orders FROM packages WHERE 1=1 {warehouse_condition}"
-        cursor.execute(packages_sql, warehouse_params)
+        # 添加当日待发货筛选：仅获取deliveryTime为明天的包裹
+        now = datetime.now()
+        tomorrow = (now + timedelta(days=1)).strftime('%Y-%m-%d')
+        delivery_condition = "AND DATE(deliveryTime) = %s"
+        delivery_params = [tomorrow]
+        
+        # 查询所有包裹单（根据warehouseId和deliveryTime过滤）
+        packages_sql = f"SELECT packageId, orders FROM packages WHERE 1=1 {warehouse_condition} {delivery_condition}"
+        cursor.execute(packages_sql, warehouse_params + delivery_params)
         packages = cursor.fetchall()
+        logging.info(f"当日待发货筛选：仅查询deliveryTime为 {tomorrow} 的包裹货道号")
         
         #logging.info(f"查询到 {len(packages)} 个包裹单，仓库ID: {warehouse_id}")
         
