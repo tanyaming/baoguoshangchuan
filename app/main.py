@@ -807,24 +807,24 @@ def save_orders(orders):
     cleaned_orders = [clean_order(order) for order in orders]
     return save_orders_to_db(cleaned_orders)  # 返回更新后的数据
 
-# def main():
-#     setup_logging()
-#     try:
-#         job()  # 立即执行一次，方便调试
-#         schedule.every(5).minutes.do(job)
-#         schedule.every().day.at("22:59:59").do(job)
-#         logging.info("订单同步服务启动。")
-#     except Exception as e:
-#         logging.error(f"启动定时任务失败: {e}")
-#         logging.info("继续启动Flask服务...")
+def main():
+    setup_logging()
+    try:
+        job()  # 立即执行一次，方便调试
+        schedule.every(5).minutes.do(job)
+        schedule.every().day.at("22:59:59").do(job)
+        logging.info("订单同步服务启动。")
+    except Exception as e:
+        logging.error(f"启动定时任务失败: {e}")
+        logging.info("继续启动Flask服务...")
     
-#     while True:
-#         try:
-#             schedule.run_pending()
-#             time.sleep(1)
-#         except Exception as e:
-#             logging.error(f"定时任务执行失败: {e}")
-#             time.sleep(5)  # 出错时等待更长时间
+    while True:
+        try:
+            schedule.run_pending()
+            time.sleep(1)
+        except Exception as e:
+            logging.error(f"定时任务执行失败: {e}")
+            time.sleep(5)  # 出错时等待更长时间
 
 def start_flask():
     app.run(host="0.0.0.0", port=59999, debug=False, use_reloader=False)
@@ -836,7 +836,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "scheduler":
         # 仅启动定时任务
         logger.info("启动定时任务模式...")
-        # main()
+        main()
     elif len(sys.argv) > 1 and sys.argv[1] == "web":
         # 仅启动 Web 服务（适合 Gunicorn）
         logger.info("启动 Web 服务模式...")
@@ -851,5 +851,5 @@ if __name__ == "__main__":
         flask_thread.start()
 
         # 启动定时任务主循环
-        # main()
+        main()
 

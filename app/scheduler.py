@@ -7,6 +7,7 @@
 import time
 import schedule
 import logging
+import sys
 from datetime import datetime, timedelta
 import os
 import re
@@ -27,6 +28,9 @@ except ImportError:
 
 # 获取日志记录器
 logger = logging.getLogger(__name__)
+
+startTimeStr = "18:00:00"
+endTimeStr = "23:01:00"
 
 def extract_package_numbers(input_string):
     """从输入字符串中提取包裹号并返回一个数组"""
@@ -180,18 +184,43 @@ def save_orders(orders):
 
 # 业务逻辑函数
 def job():
-
+    """
+    定时任务执行函数
+    核心规则：
+    - 每日 18:00:00 首次执行，拉取前一日 23:00 至当日 18:00 的订单
+    - 后续每 5 分钟执行一次，拉取上次执行结束时间至当前时间的订单
+    - 22:59:59 前最后一次执行，确保不超过暂停时间
+    - 仅在 18:00:00 至 22:59:59 时间范围内执行
+    
+    :param test_mode: 测试模式，为 True 时跳过实际的订单获取和包裹创建，仅验证时间逻辑
+    """
     now = get_current_time()
-    # 判断是否为每日22:59:59的强制执行
-    if now.strftime('%H:%M:%S') == '22:59:59':
-        end_time = now.replace(second=0, microsecond=0)
+    current_time_str = now.strftime('%H:%M:%S')
+    
+    # 时间范围检查：仅在 18:00:00 至 22:59:59 之间执行
+    if current_time_str < startTimeStr or current_time_str > endTimeStr:
+        logging.debug(f"当前时间 {current_time_str} 不在执行时间范围内（{startTimeStr} ~ {endTimeStr}），跳过执行")
+        return
+    
+    # 判断是否为每日 18:00:00 的首次执行
+    if current_time_str == startTimeStr:
+        # 首次执行：拉取前一日 23:00 至当日 18:00 的订单
         begin_time = get_last_fetch_time()
-        logging.info("当前为每日22:59:59分强制执行任务。")
-    else:
-        # 优化：用上次拉取的结束时间作为本次的开始时间
+        end_time = now 
+        logging.info(f"首次执行（{startTimeStr}）：拉取前一日 {begin_time.strftime('%Y-%m-%d %H:%M:%S')} 至当日 {end_time.strftime('%Y-%m-%d %H:%M:%S')} 的订单")
+    elif current_time_str == endTimeStr:
         begin_time = get_last_fetch_time()
         end_time = now
+        logging.info(f"最后一次执行（{endTimeStr}）：拉取从上次执行结束时间至 {endTimeStr} 的订单")
+    else:
+        # 后续每 5 分钟执行一次：拉取上次执行结束时间至当前时间的订单
+        begin_time = get_last_fetch_time()
+        end_time = now
+        logging.info(f"后续执行（每 5 分钟）：拉取增量订单")
+    
     logging.info(f"拉取时间段: {begin_time.strftime('%Y-%m-%d %H:%M:%S')} ~ {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    
+    
     orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'))
     logging.info(f"本次拉取订单数: {len(orders)}")
 
@@ -369,36 +398,75 @@ def job():
                         # 优先按packageId查询，其次按subOrderId查询
                         if package_ids:
                             update_package_data(package_ids)
-                            logger.info("package_ids为空，")
                             
 
                 else: 
                     logger.info("未能成功获取 packageId，返回内容：")
         else:
-            logger.info("orders为空，需要更新本地的包裹单数据")
+            # logger.info("orders为空，需要更新本地的包裹单数据")
             pass    
 
 def main():
-    """主函数 - 启动定时任务调度器"""
+    """
+    主函数 - 启动定时任务调度器
+    
+    核心规则：
+    - 每日 18:00:00 启动，首次执行批量建包
+    - 后续每 5 分钟执行一次
+    - 22:59:59 最后一次执行
+    - 22:59:59 后暂停所有任务，等待次日 18:00:00 重启
+    
+    :param test_mode: 测试模式，为 True 时跳过实际的订单获取和包裹创建，仅验证时间逻辑
+    """
     setup_logging()
+
     logging.info("定时任务服务启动...")
     
+    # 初始化调度器
+    schedule.clear()  # 清除所有已有的任务
+    
     try:
-        job()  # 立即执行一次，方便调试
+        # 设置每日 18:00:00 首次执行
+        schedule.every().day.at(startTimeStr).do(job)
+        # 设置每 5 分钟执行一次
         schedule.every(5).minutes.do(job)
-        schedule.every().day.at("22:59:59").do(job)
-        logging.info("订单同步服务启动。")
+        # 设置每日 22:59:59 最后一次执行
+        schedule.every().day.at(endTimeStr).do(job)
+       
+        logging.info(f"定时任务调度规则已设置：{startTimeStr} 首次执行，每 5 分钟执行一次，({endTimeStr}) 最后执行")
     except Exception as e:
         logging.error(f"启动定时任务失败: {e}")
+        return
     
     # 主循环
     while True:
         try:
-            schedule.run_pending()
-            time.sleep(1)
+            now = get_current_time()
+            current_time_str = now.strftime('%H:%M:%S')
+            
+            # 检查是否需要暂停（22:59:59 后）
+            if current_time_str > endTimeStr:
+                logging.info(f"当前时间 {current_time_str} 已超过 {endTimeStr}，暂停所有定时任务，等待次日 {startTimeStr} 重启")
+                
+                # 暂停循环，每秒检查一次是否到达 18:00:00
+                while True:
+                    now = get_current_time()
+                    current_time_str = now.strftime('%H:%M:%S')
+                    
+                    if current_time_str == startTimeStr:
+                        logging.info("次日 {startTimeStr} 到达，重新启动定时任务")
+                        break
+                    
+                    time.sleep(1)
+            else:
+                # 执行待处理的任务
+                schedule.run_pending()
+                time.sleep(1)
+                
         except Exception as e:
             logging.error(f"定时任务执行失败: {e}")
             time.sleep(5)  # 出错时等待更长时间
 
 if __name__ == "__main__":
+    
     main()

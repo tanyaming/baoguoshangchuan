@@ -156,16 +156,17 @@ def api_package_stats_today():
     """
     返回包裹统计数据
     新业务规则：
-    - 总包裹数：当日创建的包裹数量（从前一日23点到本日23点）
-    - 待出库：当日创建的包裹中，状态为待出库的数量
-    - 已出库：当日创建的包裹中，状态为已出库的数量
+    总包裹数：当日创建的包裹数量（从前一日23点到本日23点），且deliveryTime为明天的包裹
+    - 待出库：状态为WAIT_VENDOR_SEND且deliveryTime为明天的包裹数量
+    - 已出库：状态为VENDOR_SEND且deliveryTime为明天的包裹数量
+    - 当日待发货筛选：仅统计deliveryTime为明天（相对于今天）的包裹
 
     参数：
       - warehouseId: 仓库ID（可选），如果不提供则查询所有仓库
     返回：
-      - pending_count: 待出库包裹数量（当日创建的WAIT_VENDOR_SEND状态的包裹）
-      - shipped_count: 已出库包裹数量（当日创建的非WAIT_VENDOR_SEND状态的包裹）
-      - total_count: 总包裹数量（当日创建的包裹总数）
+      - pending_count: 待出库包裹数量（WAIT_VENDOR_SEND状态且deliveryTime为明天的包裹）
+      - shipped_count: 已出库包裹数量（VENDOR_SEND状态且deliveryTime为明天的包裹）
+      - total_count: 总包裹数量（当日创建且deliveryTime为明天的包裹总数）
       - warehouse_info: 仓库信息（如果指定了warehouseId）
     """
     try:
