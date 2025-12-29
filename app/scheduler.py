@@ -30,7 +30,7 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 startTimeStr = "18:00:00"
-endTimeStr = "23:01:00"
+endTimeStr = "23:15:00"
 
 def extract_package_numbers(input_string):
     """从输入字符串中提取包裹号并返回一个数组"""
@@ -77,8 +77,8 @@ def create_hedan_group(orders, now) -> list:
         delivery_time = order.get('deliveryTime', '')  # 获取配送时间
         size = order.get('size', '').strip()  # 获取订单尺寸
         
-        logging.info(f"商品的大小属性是++++++++++++++++++++++++++++++++++++++++++++++++： {size} ")
-        logging.info(f"商品的group_tag属性是++++++++++++++++++++++++++++++++++++++++++++++++： {group_tag} ")
+        # logging.info(f"商品的大小属性是++++++++++++++++++++++++++++++++++++++++++++++++： {size} ")
+        # logging.info(f"商品的group_tag属性是++++++++++++++++++++++++++++++++++++++++++++++++： {group_tag} ")
    
 
         # 判断订单尺寸，如果是"大"则单独处理
