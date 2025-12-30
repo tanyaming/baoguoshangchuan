@@ -46,6 +46,7 @@ def create_orders_table(cursor):
             firstCategoryName VARCHAR(32),
             sku VARCHAR(32),
             lane_number VARCHAR(16),
+            goodsID VARCHAR(16),
             size VARCHAR(6)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     ''')

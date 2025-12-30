@@ -81,7 +81,7 @@ def save_orders_to_db(orders: List[Dict]):
                         
                         # 方式1: 原始查询
                         cursor.execute("""
-                            SELECT sku, lane_number, size 
+                            SELECT sku, lane_number, size, goodsid
                             FROM producttab 
                             WHERE itemNo = %s 
                             LIMIT 1
@@ -91,7 +91,7 @@ def save_orders_to_db(orders: List[Dict]):
                         if not product_info:
                             # 方式2: 模糊查询
                             cursor.execute("""
-                                SELECT sku, lane_number, size, itemNo
+                                SELECT sku, lane_number, size, goodsid , itemNo
                                 FROM producttab 
                                 WHERE itemNo LIKE %s 
                                 LIMIT 3
@@ -101,7 +101,7 @@ def save_orders_to_db(orders: List[Dict]):
                             
                             # 方式3: 检查数据类型是否匹配
                             cursor.execute("""
-                                SELECT sku, lane_number, size, itemNo
+                                SELECT sku, lane_number, size, goodsid, itemNo
                                 FROM producttab 
                                 WHERE CAST(itemNo AS CHAR) = %s 
                                 LIMIT 1
@@ -111,7 +111,7 @@ def save_orders_to_db(orders: List[Dict]):
                             
                             # 方式4: 检查是否有空格或特殊字符
                             cursor.execute("""
-                                SELECT sku, lane_number, size, itemNo, 
+                                SELECT sku, lane_number, size, goodsid, itemNo, 
                                        CHAR_LENGTH(itemNo) as len, 
                                        HEX(itemNo) as hex_value
                                 FROM producttab 
@@ -127,12 +127,14 @@ def save_orders_to_db(orders: List[Dict]):
                         cleaned_order['lane_number'] = product_info[1] or ''
                         cleaned_order['size'] = product_info[2] or ''
                         cleaned_order['count'] = None  # count字段是INT类型，设置为None而不是空字符串
+                        cleaned_order['goodsID'] = product_info[3] or ''
                     else:
                         # 设置默认值
                         cleaned_order['sku'] = cleaned_order.get('sku', '')
                         cleaned_order['lane_number'] = '未分配'
                         cleaned_order['size'] = ''
                         cleaned_order['count'] = None  # count字段是INT类型，设置为None而不是空字符串
+                        cleaned_order['goodsID'] = ''
                 except Exception as e:
                     # 查询失败时设置默认值
                     cleaned_order['sku'] = cleaned_order.get('sku', '')
@@ -156,13 +158,13 @@ def save_orders_to_db(orders: List[Dict]):
                         storeNo, storeName, skuContent, isRxDrug, qty, count, billOfLading, deliveryTime, totalSubOrderAmt, price,
                         storeAmt, platformAmt, settlementAmt, totalStoreAmt, totalPlatformAmt, totalSettlementAmt, ticketBearerAmt,
                         parkId, parkName, warehouseId, warehouseName, status, statusDesc, packageType, packageTypeDesc, groupTag,
-                        accountDate, salesUnitsQty, firstCategoryId, firstCategoryName, sku, lane_number, size
+                        accountDate, salesUnitsQty, firstCategoryId, firstCategoryName, sku, lane_number, size, goodsID
                     ) VALUES (
                         %(orderId)s, %(subOrderId)s, %(vendorCode)s, %(vendorName)s, %(orderDate)s, %(skuSn)s, %(itemNo)s, %(productName)s, %(receiver)s, %(phone)s,
                         %(storeNo)s, %(storeName)s, %(skuContent)s, %(isRxDrug)s, %(qty)s, %(count)s, %(billOfLading)s, %(deliveryTime)s, %(totalSubOrderAmt)s, %(price)s,
                         %(storeAmt)s, %(platformAmt)s, %(settlementAmt)s, %(totalStoreAmt)s, %(totalPlatformAmt)s, %(totalSettlementAmt)s, %(ticketBearerAmt)s,
                         %(parkId)s, %(parkName)s, %(warehouseId)s, %(warehouseName)s, %(status)s, %(statusDesc)s, %(packageType)s, %(packageTypeDesc)s, %(groupTag)s,
-                        %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s, %(sku)s, %(lane_number)s, %(size)s
+                        %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s, %(sku)s, %(lane_number)s, %(size)s, %(goodsID)s
                     )
                     """,
                     cleaned_order
