@@ -29,7 +29,7 @@ except ImportError:
 # 获取日志记录器
 logger = logging.getLogger(__name__)
 
-startTimeStr = "18:00:00"
+startTimeStr = "16:00:00"
 endTimeStr = "23:15:00"
 
 def extract_package_numbers(input_string):
