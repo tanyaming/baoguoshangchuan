@@ -144,10 +144,12 @@ def save_orders_to_db(orders: List[Dict]):
                     logging.error(f"查询商品信息失败: itemNo={item_no}, 错误: {e}")
             else:
                 # 如果没有itemNo，设置默认值
+                cleaned_order['itemNo'] = cleaned_order.get('itemNo', '')  # 确保itemNo字段存在
                 cleaned_order['sku'] = cleaned_order.get('sku', '')
                 cleaned_order['lane_number'] = ''
                 cleaned_order['size'] = ''
                 cleaned_order['count'] = None  # count字段是INT类型，设置为None而不是空字符串
+                cleaned_order['goodsID'] = ''  # 确保goodsID字段存在
             
             # 保存到数据库
             try:
