@@ -4,8 +4,13 @@ import time
 import hashlib
 import logging
 import json
+import urllib3
 from typing import List, Dict, Any, Optional
 from dotenv import load_dotenv
+
+# 禁用SSL证书验证警告（因为服务器使用自签名证书）
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
 load_dotenv()
 try:
     from .config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, API_BASE_URL, APPID, SECRET_KEY
@@ -42,7 +47,12 @@ def get_api_config():
 
 # 查询订单
 def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
-
+    """
+    查询订单
+    :param begin_time: 开始时间
+    :param end_time: 结束时间
+    :return: 订单列表
+    """
     config = get_api_config() 
     API_URL = API_BASE_URL + "/vendor/orders/query"
     all_orders = []
@@ -69,7 +79,8 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
         }
         for attempt in range(RETRY_COUNT):
             try:
-                resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+                # 禁用SSL证书验证，因为服务器使用自签名证书
+                resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10, verify=False)
                 logger.info(f"请求体: {data_str}")
                 logger.info(f"响应内容: {resp.text}")
                 resp.raise_for_status()
@@ -92,7 +103,8 @@ def fetch_orders(begin_time: str, end_time: str) -> List[Dict[str, Any]]:
 def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
     创建包裹单
-    groups: [{groupId: str, orders: [{subOrderId: str}]}]
+    :param groups: 包裹组信息 [{groupId: str, orders: [{subOrderId: str}]}]
+    :return: 创建结果
     """
     API_URL = f"{API_BASE_URL}/vendor/package/create"
     payload = {"groups": groups}
@@ -107,7 +119,8 @@ def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
     for attempt in range(RETRY_COUNT):
         try:
-            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            # 禁用SSL证书验证，因为服务器使用自签名证书
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10, verify=False)
             logger.info(f"[create_package] 请求体: {data_str}")
             logger.info(f"[create_package] 响应: {resp.text}")
             resp.raise_for_status()
@@ -123,7 +136,8 @@ def create_package(groups: List[Dict[str, Any]]) -> Dict[str, Any]:
 def ship_package(package_ids: List[str]) -> Dict[str, Any]:
     """
     包裹单发货
-    package_ids: [包裹单号]
+    :param package_ids: 包裹单号列表
+    :return: 发货结果
     """
     API_URL = f"{API_BASE_URL}/vendor/package/shipping"
     payload = {"packageIds": package_ids}
@@ -138,7 +152,8 @@ def ship_package(package_ids: List[str]) -> Dict[str, Any]:
     }
     for attempt in range(RETRY_COUNT):
         try:
-            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            # 禁用SSL证书验证，因为服务器使用自签名证书
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10, verify=False)
             logger.info(f"[ship_package] 请求体: {data_str}")
             logger.info(f"[ship_package] 响应: {resp.text}")
             resp.raise_for_status()
@@ -152,8 +167,9 @@ def ship_package(package_ids: List[str]) -> Dict[str, Any]:
 def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """
     查询包裹单
-    package_ids: [包裹单号]，sub_order_ids: [销售子单号]
-    两者至少传一个
+    :param package_ids: 包裹单号列表
+    :param sub_order_ids: 销售子单号列表
+    :return: 查询结果
     """
     API_URL = f"{API_BASE_URL}/vendor/package/query"
     payload = {}
@@ -172,7 +188,8 @@ def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Option
     }
     for attempt in range(RETRY_COUNT):
         try:
-            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            # 禁用SSL证书验证，因为服务器使用自签名证书
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10, verify=False)
           
             logger.info(f"[query_package] 请求体: {data_str}")
             logger.info(f"[query_package] 响应: {resp.text}")
@@ -187,7 +204,8 @@ def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Option
 def print_waybill(package_ids: List[str]) -> Dict[str, Any]:
     """
     打印面单
-    package_ids: [包裹单号]
+    :param package_ids: 包裹单号列表
+    :return: 打印结果
     """
     API_URL = f"{API_BASE_URL}/vendor/package/printWaybill"
     payload = {"packageIds": package_ids}
@@ -202,7 +220,8 @@ def print_waybill(package_ids: List[str]) -> Dict[str, Any]:
     }
     for attempt in range(RETRY_COUNT):
         try:
-            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10)
+            # 禁用SSL证书验证，因为服务器使用自签名证书
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=10, verify=False)
             logger.info(f"[print_waybill] 请求体: {data_str}")
             logger.info(f"[print_waybill] 响应: {resp.text}")
             resp.raise_for_status()
@@ -253,7 +272,8 @@ def cancel_package(package_ids: List[str]) -> Dict[str, Any]:
     
     for attempt in range(RETRY_COUNT):
         try:
-            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=30)
+            # 禁用SSL证书验证，因为服务器使用自签名证书
+            resp = requests.post(API_URL, headers=headers, data=data_str, timeout=30, verify=False)
             logging.info(f"响应状态码: {resp.status_code}")
             logging.info(f"作废包裹单响应内容: {resp.text}")
             

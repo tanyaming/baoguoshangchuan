@@ -52,9 +52,6 @@ def save_orders_to_db(orders: List[Dict]):
             
             if item_no:
                 try:
-                    # 🔍 调试1: 检查producttab表是否存在
-                    cursor.execute("SHOW TABLES LIKE 'producttab'")
-                    table_exists = cursor.fetchall()
                     if not table_exists:
                         print("❌ producttab表不存在!")
                         # 列出所有相关表

@@ -8,9 +8,9 @@ DB_NAME="testOrderTabs"
 LOG_LEVEL="INFO"
 
 # # 联调地址
-API_BASE_URL="https://rivers-test-gateway.xsyxsc.cn/home-openapi"
-APPID="10DJYW22"
-SECRET_KEY="3ddlwjy0"
+# API_BASE_URL="https://rivers-test-gateway.xsyxsc.cn/home-openapi"
+# APPID="10DJYW22"
+# SECRET_KEY="3ddlwjy0"
 
 
 
@@ -26,9 +26,9 @@ SECRET_KEY="3ddlwjy0"
 
 
 # # # # 生产环境  慎重
-# API_BASE_URL="https://home-openapi.xsyxsc.com/home-openapi"
-# APPID="1000010"
-# SECRET_KEY="EjkrOzkMKGFm4FXK" 
+API_BASE_URL="https://home-openapi.xsyxsc.com/home-openapi"
+APPID="1000010"
+SECRET_KEY="EjkrOzkMKGFm4FXK" 
 
 
 
