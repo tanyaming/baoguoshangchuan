@@ -174,7 +174,8 @@ def save_orders_to_db(orders: List[Dict]):
                 updated_orders.append(cleaned_order)
                 
             except Exception as e:
-                logging.error(f"保存订单失败: {cleaned_order.get('orderId')}，原因: {e}")
+                # 详细记录保存失败的原因和订单关键信息
+                logging.error(f"保存订单失败: subOrderId={cleaned_order.get('subOrderId')}, itemNo='{cleaned_order.get('itemNo')}', 错误类型={type(e).__name__}, 原因: {e}")
                 # 即使保存失败，也要添加到结果列表（使用原始数据）
                 updated_orders.append(order)
         
