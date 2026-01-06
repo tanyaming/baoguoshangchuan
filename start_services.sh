@@ -56,15 +56,15 @@ python3 -c "import flask, mysql.connector, schedule, requests" 2>/dev/null || {
     exit 1
 }
 
-# 检查数据库连接
-log_message "INFO" "检查数据库连接..."
-if [ -f "test_db_connection.py" ]; then
-    python3 test_db_connection.py || {
-        echo -e "${YELLOW}警告: 数据库连接失败，应用将在无数据库模式下运行${NC}"
-    }
-else
-    echo -e "${YELLOW}警告: test_db_connection.py 文件不存在，跳过数据库连接测试${NC}"
-fi
+# # 检查数据库连接
+# log_message "INFO" "检查数据库连接..."
+# if [ -f "test_db_connection.py" ]; then
+#     python3 test_db_connection.py || {
+#         echo -e "${YELLOW}警告: 数据库连接失败，应用将在无数据库模式下运行${NC}"
+#     }
+# else
+#     echo -e "${YELLOW}警告: test_db_connection.py 文件不存在，跳过数据库连接测试${NC}"
+# fi
 
 # 检查 Gunicorn
 if ! command -v gunicorn &> /dev/null; then
