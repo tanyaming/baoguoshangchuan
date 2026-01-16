@@ -55,6 +55,7 @@ def save_orders_to_db(orders: List[Dict]):
                                         # 🔍 调试1: 检查producttab表是否存在
                     cursor.execute("SHOW TABLES LIKE 'producttab'")
                     table_exists = cursor.fetchall()
+                    product_info = None  # 初始化变量
                     if not table_exists:
                         print("❌ producttab表不存在!")
                         # 列出所有相关表
@@ -65,33 +66,35 @@ def save_orders_to_db(orders: List[Dict]):
                         # 🔍 调试2: 检查表结构
                         cursor.execute("DESCRIBE producttab")
                         table_structure = cursor.fetchall()
-                        print(f"+++++++++++++producttab表结构: {table_structure}")
+                        # print(f"+++++++++++++producttab表结构: {table_structure}")
                         
                         # 🔍 调试3: 检查表中的数据样本
                         cursor.execute("SELECT * FROM producttab LIMIT 3")
                         sample_data = cursor.fetchall()
-                        print(f"+++++++++++++producttab样本数据: {sample_data}")
+                        # print(f"+++++++++++++producttab样本数据: {sample_data}")
                         
                         # 🔍 调试4: 检查itemNo字段的数据
                         cursor.execute("SELECT DISTINCT itemNo FROM producttab LIMIT 5")
                         sample_itemno = cursor.fetchall()
-                        print(f"+++++++++++++producttab中的itemNo样本: {sample_itemno}")
+                        # print(f"+++++++++++++producttab中的itemNo样本: {sample_itemno}")
                         
                         # 🔍 调试5: 尝试不同的查询方式
+                        # print(f"+++++++++++++当前订单itemNo: '{item_no}', 类型: {type(item_no)}")
                         
                         # 方式1: 原始查询
                         cursor.execute("""
-                            SELECT sku, lane_number, size, goodsid
+                            SELECT sku, lane_number, size, goodsid, caigousize, count
                             FROM producttab 
                             WHERE itemNo = %s 
                             LIMIT 1
                         """, (item_no,))
                         product_info = cursor.fetchone()
+                        # print(f"+++++++++++++查询结果product_info: {product_info}")
                         
                         if not product_info:
                             # 方式2: 模糊查询
                             cursor.execute("""
-                                SELECT sku, lane_number, size, goodsid , itemNo
+                                SELECT sku, lane_number, size, goodsid, caigousize, count, itemNo
                                 FROM producttab 
                                 WHERE itemNo LIKE %s 
                                 LIMIT 3
@@ -101,7 +104,7 @@ def save_orders_to_db(orders: List[Dict]):
                             
                             # 方式3: 检查数据类型是否匹配
                             cursor.execute("""
-                                SELECT sku, lane_number, size, goodsid, itemNo
+                                SELECT sku, lane_number, size, goodsid,caigousize,count, itemNo
                                 FROM producttab 
                                 WHERE CAST(itemNo AS CHAR) = %s 
                                 LIMIT 1
@@ -111,7 +114,7 @@ def save_orders_to_db(orders: List[Dict]):
                             
                             # 方式4: 检查是否有空格或特殊字符
                             cursor.execute("""
-                                SELECT sku, lane_number, size, goodsid, itemNo, 
+                                SELECT sku, lane_number, size, goodsid, caigousize, count,itemNo, 
                                        CHAR_LENGTH(itemNo) as len, 
                                        HEX(itemNo) as hex_value
                                 FROM producttab 
@@ -126,8 +129,10 @@ def save_orders_to_db(orders: List[Dict]):
                         cleaned_order['sku'] = product_info[0] or ''
                         cleaned_order['lane_number'] = product_info[1] or ''
                         cleaned_order['size'] = product_info[2] or ''
-                        cleaned_order['count'] = None  # count字段是INT类型，设置为None而不是空字符串
                         cleaned_order['goodsID'] = product_info[3] or ''
+                        cleaned_order['caigousize'] = product_info[4] or ''
+                        cleaned_order['count'] = product_info[5]  # count字段从producttab获取
+                        # logging.info(f"producttab获取count: itemNo={item_no}, count={product_info[5]}")
                     else:
                         # 设置默认值
                         cleaned_order['sku'] = cleaned_order.get('sku', '')
@@ -135,6 +140,7 @@ def save_orders_to_db(orders: List[Dict]):
                         cleaned_order['size'] = ''
                         cleaned_order['count'] = None  # count字段是INT类型，设置为None而不是空字符串
                         cleaned_order['goodsID'] = ''
+                        cleaned_order['caigousize'] = ''
                 except Exception as e:
                     # 查询失败时设置默认值
                     cleaned_order['sku'] = cleaned_order.get('sku', '')
@@ -150,7 +156,7 @@ def save_orders_to_db(orders: List[Dict]):
                 cleaned_order['size'] = ''
                 cleaned_order['count'] = None  # count字段是INT类型，设置为None而不是空字符串
                 cleaned_order['goodsID'] = ''  # 确保goodsID字段存在
-            
+                cleaned_order['caigousize'] = '' #是否采购
             # 保存到数据库
             try:
                 cursor.execute(
@@ -160,13 +166,13 @@ def save_orders_to_db(orders: List[Dict]):
                         storeNo, storeName, skuContent, isRxDrug, qty, count, billOfLading, deliveryTime, totalSubOrderAmt, price,
                         storeAmt, platformAmt, settlementAmt, totalStoreAmt, totalPlatformAmt, totalSettlementAmt, ticketBearerAmt,
                         parkId, parkName, warehouseId, warehouseName, status, statusDesc, packageType, packageTypeDesc, groupTag,
-                        accountDate, salesUnitsQty, firstCategoryId, firstCategoryName, sku, lane_number, size, goodsID
+                        accountDate, salesUnitsQty, firstCategoryId, firstCategoryName, sku, lane_number, size, goodsID, caigousize
                     ) VALUES (
                         %(orderId)s, %(subOrderId)s, %(vendorCode)s, %(vendorName)s, %(orderDate)s, %(skuSn)s, %(itemNo)s, %(productName)s, %(receiver)s, %(phone)s,
                         %(storeNo)s, %(storeName)s, %(skuContent)s, %(isRxDrug)s, %(qty)s, %(count)s, %(billOfLading)s, %(deliveryTime)s, %(totalSubOrderAmt)s, %(price)s,
                         %(storeAmt)s, %(platformAmt)s, %(settlementAmt)s, %(totalStoreAmt)s, %(totalPlatformAmt)s, %(totalSettlementAmt)s, %(ticketBearerAmt)s,
                         %(parkId)s, %(parkName)s, %(warehouseId)s, %(warehouseName)s, %(status)s, %(statusDesc)s, %(packageType)s, %(packageTypeDesc)s, %(groupTag)s,
-                        %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s, %(sku)s, %(lane_number)s, %(size)s, %(goodsID)s
+                        %(accountDate)s, %(salesUnitsQty)s, %(firstCategoryId)s, %(firstCategoryName)s, %(sku)s, %(lane_number)s, %(size)s, %(goodsID)s, %(caigousize)s
                     )
                     """,
                     cleaned_order
