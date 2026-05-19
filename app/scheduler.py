@@ -161,13 +161,13 @@ def create_hedan_group(orders, now) -> list:
     
     return create_groups
 
-def update_package_data(package_ids):
+def update_package_data(package_ids, account_key: str = "default"):
     """更新包裹单数据"""
-    query_package_result = query_package(package_ids=package_ids)
+    query_package_result = query_package(package_ids=package_ids, account_key=account_key)
     if query_package_result.get('success') and 'data' in query_package_result:
-        save_packages_to_db(query_package_result['data'])
+        save_packages_to_db(query_package_result['data'], account_key=account_key)
     else:
-        logger.info("未能成功获取包裹单数据，返回内容：")
+        logger.info(f"[{account_key}] 未能成功获取包裹单数据")
 
 def clean_text(text):
     if not isinstance(text, str):
@@ -235,6 +235,68 @@ def job(account_key: str = "default", last_time_file: str = "last_fetch_time.txt
     logging.info(f"[{account_key}] 已保存 {len(updated_orders)} 条订单。")
     logging.info(f"[{account_key}] 本次同步任务完成，总计保存订单数: {len(updated_orders)}")
     _set_last(end_time, last_time_file)    #更新拉取时间
+
+    # 合单分组创建包裹单
+    if updated_orders:
+        create_groups = create_hedan_group(updated_orders, now)
+        logging.info(f"[{account_key}] 开始创建合单分组，共 {len(create_groups)} 个组")
+
+        validated_groups = []
+        for group in create_groups:
+            is_valid, delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+            if is_valid:
+                validated_groups.append(group)
+            else:
+                logging.error(f"[{account_key}] 验证失败：{error_msg}")
+                sub_groups = {}
+                for order in updated_orders:
+                    if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
+                        dt = order.get('deliveryTime', '')
+                        if dt not in sub_groups:
+                            sub_groups[dt] = []
+                        sub_groups[dt].append(order['subOrderId'])
+                for dt, sub_order_ids in sub_groups.items():
+                    validated_groups.append({"groupId": f"{group['groupId']}_{dt}", "orders": [{"subOrderId": sid} for sid in sub_order_ids]})
+
+        BATCH_SIZE = 20
+        delivery_time_groups = {}
+        for group in validated_groups:
+            delivery_times = set()
+            for order in updated_orders:
+                if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
+                    delivery_times.add(order.get('deliveryTime', ''))
+            if len(delivery_times) == 1:
+                dt = list(delivery_times)[0]
+                delivery_time_groups.setdefault(dt, []).append(group)
+
+        for delivery_time, groups_with_same_time in delivery_time_groups.items():
+            logging.info(f"[{account_key}] 处理deliveryTime: {delivery_time}，{len(groups_with_same_time)} 个groups")
+            for i in range(0, len(groups_with_same_time), BATCH_SIZE):
+                batch = groups_with_same_time[i:i+BATCH_SIZE]
+                final_batch = []
+                for group in batch:
+                    is_valid, gdt, err = validate_group_delivery_time(group, updated_orders)
+                    if is_valid and gdt == delivery_time:
+                        final_batch.append(group)
+                if not final_batch:
+                    continue
+                create_result = create_package(final_batch, account_key=account_key)
+                if create_result.get('success') and 'data' in create_result:
+                    for item in create_result['data']:
+                        package_ids = []
+                        code = item.get('code')
+                        if code == "1001" and 'packageId' in item:
+                            package_ids.append(item.get('packageId'))
+                        elif code == "9982" and 'groupId' in item:
+                            package_ids = extract_package_numbers(item.get('message', ''))
+                        else:
+                            continue
+                        if package_ids:
+                            qr = query_package(package_ids=package_ids, account_key=account_key)
+                            if qr.get('success') and 'data' in qr:
+                                save_packages_to_db(qr['data'], account_key=account_key)
+                else:
+                    logging.error(f"[{account_key}] create_package 失败: {create_result.get('message')}")
 
         
 

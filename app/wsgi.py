@@ -85,9 +85,10 @@ def get_lane_numbers():
     try:
         # 获取warehouseId参数
         warehouse_id = request.args.get('warehouseId', '')
+        vendor_code = request.args.get('vendorCode', '')
         
-        # 调用修改后的函数，传递warehouseId参数
-        lane_numbers = get_all_lane_numbers(warehouse_id)
+        # 调用函数，传递warehouseId和vendorCode参数
+        lane_numbers = get_all_lane_numbers(warehouse_id, vendor_code=vendor_code)
         return jsonify({"success": True, "data": lane_numbers})
     except Exception as e:
         logging.error(f"获取货道号接口异常: {e}")
@@ -116,6 +117,7 @@ def api_get_packages():
     routeJobStatus = request.args.get('routeJobStatus', 'WAIT_VENDOR_SEND')
     warehouseId = request.args.get('warehouseId', '')
     laneNumbers = request.args.get('laneNumbers', '')
+    vendorCode = request.args.get('vendorCode', '')
 
     # 支持的过滤字段
     filter_fields = [
@@ -140,7 +142,8 @@ def api_get_packages():
         filters=filters,
         routeJobStatus=routeJobStatus,
         warehouseId=warehouseId,
-        laneNumbers=laneNumbers
+        laneNumbers=laneNumbers,
+        vendorCode=vendorCode
     )
     
     return jsonify({
@@ -171,9 +174,10 @@ def api_package_stats_today():
     """
     try:
         warehouseId = request.args.get('warehouseId', '')
+        vendorCode = request.args.get('vendorCode', '')
 
-        # 调用get_package_stats_by_date函数获取统计数据（不再传递日期参数）
-        stats = get_package_stats_by_date(warehouseId)
+        # 调用get_package_stats_by_date函数获取统计数据
+        stats = get_package_stats_by_date(warehouseId, vendorCode=vendorCode)
 
         response_data = {
             "pending_count": stats.get('pending_count', 0),

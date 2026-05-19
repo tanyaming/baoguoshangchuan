@@ -1,18 +1,29 @@
 try:
     from .db import get_db_connection, close_db_connection
     from .models import create_orders_table, create_packages_table
-    from .api_client import cancel_package, create_package, query_package
+    from .api_client import cancel_package, create_package, query_package, ACCOUNTS
 except ImportError:
     # 当直接运行时使用绝对导入
     from db import get_db_connection, close_db_connection
     from models import create_orders_table, create_packages_table
-    from api_client import cancel_package, create_package, query_package
+    from api_client import cancel_package, create_package, query_package, ACCOUNTS
 
-from typing import List, Dict
+from typing import List, Dict, Optional
 import logging
 import re
 from datetime import datetime, timedelta
 import json
+
+# 供应商信息映射：account_key -> (vendorCode, vendorName)
+def _get_vendor_info(account_key: str):
+    """根据账号标识获取供应商编号和名称（对应订单数据中的 vendorCode）"""
+    vendor_map = {
+        "default": ("430181200080", "浏阳市集里山姆菁英商贸行（个体工商户）"),
+        "account2": ("430521200048", "邵东市大禾塘陆仟荟品商贸行（个体工商户）"),
+    }
+    if account_key in vendor_map:
+        return vendor_map[account_key]
+    return (account_key, account_key)
 
 def clean_text(text):
     if not isinstance(text, str):
@@ -200,7 +211,7 @@ def save_orders_to_db(orders: List[Dict]):
     
     return updated_orders  # 返回更新后的订单数据
 
-def save_packages_to_db(packages: List[Dict]):
+def save_packages_to_db(packages: List[Dict], account_key: str = "default"):
     if not packages:
         logging.info("无包裹单需要保存。")
         return
@@ -213,6 +224,8 @@ def save_packages_to_db(packages: List[Dict]):
         'stationCode', 'storeNo', 'storeName', 'preAssembleCode', 'packageType', 'packageTypeDesc',
         'routeJobStatus', 'routeJobStatusDesc', 'orders'
     ]
+    # 获取供应商信息
+    vendor_code, vendor_name = _get_vendor_info(account_key)
     try:
         cursor = conn.cursor()
         create_packages_table(cursor)
@@ -230,27 +243,30 @@ def save_packages_to_db(packages: List[Dict]):
                     cleaned_pkg[k] = json.dumps(v, ensure_ascii=False)
                 else:
                     cleaned_pkg[k] = v
+            # 注入供应商信息
+            cleaned_pkg['vendorCode'] = vendor_code
+            cleaned_pkg['vendorName'] = vendor_name
             try:
                 cursor.execute(
                     """
                         REPLACE INTO packages (
                             packageId, groupId, deliveryTime, parkId, parkName, warehouseId, warehouseName,
                             stationCode, storeNo, storeName, preAssembleCode, packageType, packageTypeDesc,
-                            routeJobStatus, routeJobStatusDesc, orders
+                            routeJobStatus, routeJobStatusDesc, orders, vendorCode, vendorName
                         ) VALUES (
                             %(packageId)s, %(groupId)s, %(deliveryTime)s, %(parkId)s, %(parkName)s, %(warehouseId)s, %(warehouseName)s,
                             %(stationCode)s, %(storeNo)s, %(storeName)s, %(preAssembleCode)s, %(packageType)s, %(packageTypeDesc)s,
-                            %(routeJobStatus)s, %(routeJobStatusDesc)s, %(orders)s
+                            %(routeJobStatus)s, %(routeJobStatusDesc)s, %(orders)s, %(vendorCode)s, %(vendorName)s
                         )
                         """,
                     cleaned_pkg
                 )
                 saved_count += 1
-                logging.info(f"包裹单 {cleaned_pkg.get('packageId')} 保存成功。")
+                logging.info(f"[{account_key}] 包裹单 {cleaned_pkg.get('packageId')} 保存成功，vendorCode={vendor_code}")
             except Exception as e:
-                logging.error(f"保存包裹单失败: {cleaned_pkg.get('packageId')}，原因: {e}")
+                logging.error(f"[{account_key}] 保存包裹单失败: {cleaned_pkg.get('packageId')}，原因: {e}")
         conn.commit()
-        logging.info(f"本次共保存包裹单数: {saved_count}")
+        logging.info(f"[{account_key}] 本次共保存包裹单数: {saved_count}")
     except Exception as e:
         logging.error(f"批量保存包裹单失败: {e}")
     finally:
@@ -258,7 +274,7 @@ def save_packages_to_db(packages: List[Dict]):
 
 
 #开发接口给安卓原生应用调用
-def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_VENDOR_SEND',warehouseId='',laneNumbers=''):
+def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_VENDOR_SEND',warehouseId='',laneNumbers='', vendorCode=''):
     """
     从数据库查询包裹单数据，支持分页和简单条件过滤。
     同时通过orders中的subOrderId查询orders表，获取商品数量和货道号信息。
@@ -305,6 +321,11 @@ def get_packages_from_db(limit=20, offset=0, filters=None,routeJobStatus='WAIT_V
         if warehouseId:
             base_where_clauses.append("p.warehouseId=%s")
             base_params.append(warehouseId)
+
+        # 添加供应商筛选条件
+        if vendorCode:
+            base_where_clauses.append("p.vendorCode=%s")
+            base_params.append(vendorCode)
 
         # 添加当日待发货筛选：仅获取deliveryTime为明天的包裹
         # 例如今天是2025-12-03，则只返回deliveryTime为2025-12-04的包裹
@@ -676,7 +697,7 @@ def verify_user_login(account, password):
     finally:
         close_db_connection(conn) 
 
-def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
+def get_package_stats_by_date(warehouseId, start_time=None, end_time=None, vendorCode=''):
     """
     查询包裹统计数据
     新业务规则：
@@ -725,6 +746,11 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
             base_where_clauses.append("warehouseId = %s")
             base_params.append(warehouseId)
 
+        # 添加供应商筛选条件
+        if vendorCode:
+            base_where_clauses.append("vendorCode = %s")
+            base_params.append(vendorCode)
+
         # 添加当日待发货筛选：仅获取deliveryTime为明天的包裹
         tomorrow = (now + timedelta(days=1)).strftime('%Y-%m-%d')
         base_where_clauses.append("DATE(deliveryTime) = %s")
@@ -749,6 +775,11 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
             pending_where_clauses.append("warehouseId = %s")
             pending_params.append(warehouseId)
 
+        # 添加供应商筛选条件
+        if vendorCode:
+            pending_where_clauses.append("vendorCode = %s")
+            pending_params.append(vendorCode)
+
         pending_where_clause = " WHERE " + " AND ".join(pending_where_clauses)
         pending_sql = f"SELECT COUNT(*) as pending FROM packages{pending_where_clause}"
         cursor.execute(pending_sql, pending_params)
@@ -764,6 +795,11 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
         if warehouseId:
             shipped_where_clauses.append("warehouseId = %s")
             shipped_params.append(warehouseId)
+
+        # 添加供应商筛选条件
+        if vendorCode:
+            shipped_where_clauses.append("vendorCode = %s")
+            shipped_params.append(vendorCode)
 
         shipped_where_clause = " WHERE " + " AND ".join(shipped_where_clauses)
         shipped_sql = f"SELECT COUNT(*) as shipped FROM packages{shipped_where_clause}"
@@ -790,13 +826,14 @@ def get_package_stats_by_date(warehouseId, start_time=None, end_time=None):
         close_db_connection(conn)
 
 
-def get_all_lane_numbers(warehouse_id=''):
+def get_all_lane_numbers(warehouse_id='', vendor_code=''):
     """
     从数据库查询所有有包裹单的货道号首字母组合
     当日待发货筛选规则：仅返回deliveryTime为明天的包裹的货道号
     例如今天是2025-12-03，则仅返回deliveryTime为2025-12-04的包裹的货道号
     
     :param warehouse_id: 仓库ID，如果为空则查询所有仓库
+    :param vendor_code: 供应商编号，筛选指定供应商的包裹
     :return: 货道号首字母组合列表，去重并排序
     """
     conn = get_db_connection()
@@ -805,26 +842,28 @@ def get_all_lane_numbers(warehouse_id=''):
         return []
     
     try:
-        # 使用缓冲游标以避免执行新查询前上一次结果未完全读取导致的
-        # "Unread result found" 错误
+        # 使用缓冲游标
         cursor = conn.cursor(dictionary=True, buffered=True)
         
-        # 构建仓库条件和deliveryTime条件
-        warehouse_condition = ""
-        warehouse_params = []
+        # 构建条件
+        conditions = ["1=1"]
+        params = []
         if warehouse_id:
-            warehouse_condition = "AND warehouseId = %s"
-            warehouse_params = [warehouse_id]
+            conditions.append("warehouseId = %s")
+            params.append(warehouse_id)
+        if vendor_code:
+            conditions.append("vendorCode = %s")
+            params.append(vendor_code)
         
-        # 添加当日待发货筛选：仅获取deliveryTime为明天的包裹
+        # 添加当日待发货筛选
         now = datetime.now()
         tomorrow = (now + timedelta(days=1)).strftime('%Y-%m-%d')
-        delivery_condition = "AND DATE(deliveryTime) = %s"
-        delivery_params = [tomorrow]
+        conditions.append("DATE(deliveryTime) = %s")
+        params.append(tomorrow)
         
-        # 查询所有包裹单（根据warehouseId和deliveryTime过滤）
-        packages_sql = f"SELECT packageId, orders FROM packages WHERE 1=1 {warehouse_condition} {delivery_condition}"
-        cursor.execute(packages_sql, warehouse_params + delivery_params)
+        where_str = " AND ".join(conditions)
+        packages_sql = f"SELECT packageId, orders FROM packages WHERE {where_str}"
+        cursor.execute(packages_sql, params)
         packages = cursor.fetchall()
         logging.info(f"当日待发货筛选：仅查询deliveryTime为 {tomorrow} 的包裹货道号")
         

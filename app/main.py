@@ -82,9 +82,10 @@ def get_lane_numbers():
     try:
         # 获取warehouseId参数
         warehouse_id = request.args.get('warehouseId', '')
+        vendor_code = request.args.get('vendorCode', '')
         
-        # 调用修改后的函数，传递warehouseId参数
-        lane_numbers = get_all_lane_numbers(warehouse_id)
+        # 调用修改后的函数，传递warehouseId和vendorCode参数
+        lane_numbers = get_all_lane_numbers(warehouse_id, vendor_code=vendor_code)
         return jsonify({"success": True, "data": lane_numbers})
     except Exception as e:
         logging.error(f"获取货道号接口异常: {e}")
@@ -119,6 +120,7 @@ def api_get_packages():
     routeJobStatus = request.args.get('routeJobStatus', 'WAIT_VENDOR_SEND')
     warehouseId = request.args.get('warehouseId', '')
     laneNumbers = request.args.get('laneNumbers', '')
+    vendorCode = request.args.get('vendorCode', '')
 
     # 支持的过滤字段
     filter_fields = [
@@ -143,7 +145,8 @@ def api_get_packages():
         filters=filters,
         routeJobStatus=routeJobStatus,
         warehouseId=warehouseId,
-        laneNumbers=laneNumbers
+        laneNumbers=laneNumbers,
+        vendorCode=vendorCode
     )
     
     logger.info(f"++++++++++++++++++++pageages: {packages}")
@@ -177,9 +180,10 @@ def api_package_stats_today():
     """
     try:
         warehouseId = request.args.get('warehouseId', '')
+        vendorCode = request.args.get('vendorCode', '')
 
         # 调用get_package_stats_by_date函数获取统计数据（不再传递日期参数）
-        stats = get_package_stats_by_date(warehouseId)
+        stats = get_package_stats_by_date(warehouseId, vendorCode=vendorCode)
 
         response_data = {
             "pending_count": stats.get('pending_count', 0),
@@ -786,12 +790,12 @@ def job(account_key: str = "default"):
             pass            
 
 #更新包裹单数据
-def update_package_data(package_ids):
-    query_package_result = query_package(package_ids=package_ids)
+def update_package_data(package_ids, account_key: str = "default"):
+    query_package_result = query_package(package_ids=package_ids, account_key=account_key)
     if query_package_result.get('success') and 'data' in query_package_result:
-        save_packages_to_db(query_package_result['data'])
+        save_packages_to_db(query_package_result['data'], account_key=account_key)
     else:
-        logger.info("未能成功获取包裹单数据，返回内容：")
+        logger.info(f"[{account_key}] 未能成功获取包裹单数据")
 
 
 def clean_text(text):
@@ -828,7 +832,85 @@ def job_with_last_time(account_key: str):
     logging.info(f"[{account_key}] 本次拉取订单数: {len(orders)}")
     updated_orders = save_orders(orders)
     logging.info(f"[{account_key}] 已保存 {len(updated_orders)} 条订单。")
+    logging.info(f"[{account_key}] 本次同步任务完成，总计保存订单数: {len(updated_orders)}")
     _set_last(end_time, last_file)
+
+    # 合单分组创建 - 使用更新后的订单数据
+    if updated_orders:
+        create_groups = create_hedan_group(updated_orders, now)
+        logging.info(f"[{account_key}] 开始创建合单分组，共 {len(create_groups)} 个组")
+
+        # 验证每个group中的orders都具有相同的deliveryTime
+        validated_groups = []
+        for group in create_groups:
+            is_valid, delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+            if is_valid:
+                validated_groups.append(group)
+                logging.info(f"[{account_key}] 验证通过：group {group['groupId']}，deliveryTime: {delivery_time}")
+            else:
+                logging.error(f"[{account_key}] 验证失败：{error_msg}")
+                sub_groups = {}
+                for order in updated_orders:
+                    if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
+                        dt = order.get('deliveryTime', '')
+                        if dt not in sub_groups:
+                            sub_groups[dt] = []
+                        sub_groups[dt].append(order['subOrderId'])
+                for dt, sub_order_ids in sub_groups.items():
+                    sub_group = {"groupId": f"{group['groupId']}_{dt}", "orders": [{"subOrderId": sid} for sid in sub_order_ids]}
+                    validated_groups.append(sub_group)
+                    logging.info(f"[{account_key}] 重新分组：{sub_group['groupId']}，deliveryTime: {dt}")
+
+        BATCH_SIZE = 20
+        # 按deliveryTime对groups进行分组
+        delivery_time_groups = {}
+        for group in validated_groups:
+            delivery_times = set()
+            for order in updated_orders:
+                if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
+                    delivery_times.add(order.get('deliveryTime', ''))
+            if len(delivery_times) == 1:
+                delivery_time = list(delivery_times)[0]
+                if delivery_time not in delivery_time_groups:
+                    delivery_time_groups[delivery_time] = []
+                delivery_time_groups[delivery_time].append(group)
+            else:
+                logging.error(f"[{account_key}] 验证失败：group {group['groupId']} 中存在不同的deliveryTime: {delivery_times}")
+
+        for delivery_time, groups_with_same_time in delivery_time_groups.items():
+            logging.info(f"[{account_key}] 开始处理deliveryTime: {delivery_time}，共 {len(groups_with_same_time)} 个groups")
+            for i in range(0, len(groups_with_same_time), BATCH_SIZE):
+                batch = groups_with_same_time[i:i+BATCH_SIZE]
+                final_validated_batch = []
+                for group in batch:
+                    is_valid, group_delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+                    if is_valid and group_delivery_time == delivery_time:
+                        final_validated_batch.append(group)
+                    else:
+                        logging.error(f"[{account_key}] 最终验证失败：{error_msg}")
+                        continue
+                if not final_validated_batch:
+                    logging.warning(f"[{account_key}] 批次 {i//BATCH_SIZE + 1} 中没有有效的group，跳过创建包裹单")
+                    continue
+
+                logging.info(f"[{account_key}] 准备调用create_package接口，deliveryTime: {delivery_time}，{len(final_validated_batch)} 个groups")
+                create_package_result = create_package(final_validated_batch, account_key=account_key)
+                if create_package_result.get('success') and 'data' in create_package_result:
+                    logging.info(f"[{account_key}] create_package 返回: {create_package_result['data']}")
+                    for item in create_package_result['data']:
+                        package_ids = []
+                        code = item.get('code')
+                        if code == "1001" and 'packageId' in item:
+                            package_ids.append(item.get('packageId'))
+                        elif code == "9982" and 'groupId' in item:
+                            package_ids = extract_package_numbers(item.get('message', ''))
+                        else:
+                            logging.info(f"[{account_key}] 包裹创建结果: code={code}, message={item.get('message')}")
+                            continue
+                        if package_ids:
+                            update_package_data(package_ids, account_key=account_key)
+                else:
+                    logging.error(f"[{account_key}] create_package 失败: {create_package_result.get('message')}")
 
 def main():
     setup_logging()
