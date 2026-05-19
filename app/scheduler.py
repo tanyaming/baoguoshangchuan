@@ -29,7 +29,7 @@ except ImportError:
 # 获取日志记录器
 logger = logging.getLogger(__name__)
 
-startTimeStr = "16:00:00"
+startTimeStr = "18:00:00"
 endTimeStr = "23:15:00"
 
 def extract_package_numbers(input_string):
@@ -183,7 +183,7 @@ def save_orders(orders):
     return save_orders_to_db(cleaned_orders) 
 
 # 业务逻辑函数
-def job():
+def job(account_key: str = "default", last_time_file: str = "last_fetch_time.txt"):
     """
     定时任务执行函数
     核心规则：
@@ -192,223 +192,230 @@ def job():
     - 22:59:59 前最后一次执行，确保不超过暂停时间
     - 仅在 18:00:00 至 22:59:59 时间范围内执行
     
-    :param test_mode: 测试模式，为 True 时跳过实际的订单获取和包裹创建，仅验证时间逻辑
+    :param account_key: 账号标识，用于区分不同供应商
+    :param last_time_file: 上次拉取时间记录文件路径
     """
+    try:
+        from .utils import get_last_fetch_time as _get_last, set_last_fetch_time as _set_last
+    except ImportError:
+        from utils import get_last_fetch_time as _get_last, set_last_fetch_time as _set_last
+    
     now = get_current_time()
     current_time_str = now.strftime('%H:%M:%S')
     
     # 时间范围检查：仅在 18:00:00 至 22:59:59 之间执行
     if current_time_str < startTimeStr or current_time_str > endTimeStr:
-        logging.debug(f"当前时间 {current_time_str} 不在执行时间范围内（{startTimeStr} ~ {endTimeStr}），跳过执行")
+        logging.debug(f"[{account_key}] 当前时间 {current_time_str} 不在执行时间范围内（{startTimeStr} ~ {endTimeStr}），跳过执行")
         return
     
     # 判断是否为每日 18:00:00 的首次执行
     if current_time_str == startTimeStr:
         # 首次执行：拉取前一日 23:00 至当日 18:00 的订单
-        begin_time = get_last_fetch_time()
+        begin_time = _get_last(last_time_file)
         end_time = now 
-        logging.info(f"首次执行（{startTimeStr}）：拉取前一日 {begin_time.strftime('%Y-%m-%d %H:%M:%S')} 至当日 {end_time.strftime('%Y-%m-%d %H:%M:%S')} 的订单")
+        logging.info(f"[{account_key}] 首次执行（{startTimeStr}）：拉取 {begin_time.strftime('%Y-%m-%d %H:%M:%S')} 至 {end_time.strftime('%Y-%m-%d %H:%M:%S')} 的订单")
     elif current_time_str == endTimeStr:
-        begin_time = get_last_fetch_time()
+        begin_time = _get_last(last_time_file)
         end_time = now
-        logging.info(f"最后一次执行（{endTimeStr}）：拉取从上次执行结束时间至 {endTimeStr} 的订单")
+        logging.info(f"[{account_key}] 最后一次执行（{endTimeStr}）：拉取从上次执行结束时间至 {endTimeStr} 的订单")
     else:
         # 后续每 5 分钟执行一次：拉取上次执行结束时间至当前时间的订单
-        begin_time = get_last_fetch_time()
+        begin_time = _get_last(last_time_file)
         end_time = now
-        logging.info(f"后续执行（每 5 分钟）：拉取增量订单")
+        logging.info(f"[{account_key}] 后续执行（每 5 分钟）：拉取增量订单")
     
-    logging.info(f"拉取时间段: {begin_time.strftime('%Y-%m-%d %H:%M:%S')} ~ {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    logging.info(f"[{account_key}] 拉取时间段: {begin_time.strftime('%Y-%m-%d %H:%M:%S')} ~ {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
     
     
-    orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'))
-    logging.info(f"本次拉取订单数: {len(orders)}")
+    orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'), account_key=account_key)
+    logging.info(f"[{account_key}] 本次拉取订单数: {len(orders)}")
 
     # 保存订单并获取更新后的数据
     updated_orders = save_orders(orders)
-    logging.info(f"已保存 {len(updated_orders)} 条订单。")
-    logging.info(f"本次同步任务完成，总计保存订单数: {len(updated_orders)}")
-    set_last_fetch_time(end_time)    #更新拉取时间
+    logging.info(f"[{account_key}] 已保存 {len(updated_orders)} 条订单。")
+    logging.info(f"[{account_key}] 本次同步任务完成，总计保存订单数: {len(updated_orders)}")
+    _set_last(end_time, last_time_file)    #更新拉取时间
 
         
 
-    # 合单分组创建 - 使用更新后的订单数据
-    if updated_orders:
-        create_groups = create_hedan_group(updated_orders, now)
-        logger.info("开始 创建合单分组")
+    # # 合单分组创建 - 使用更新后的订单数据
+    # if updated_orders:
+    #     create_groups = create_hedan_group(updated_orders, now)
+    #     logger.info("开始 创建合单分组")
         
-        # 验证每个group中的orders都具有相同的deliveryTime
-        validated_groups = []
-        for group in create_groups:
-            is_valid, delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+    #     # 验证每个group中的orders都具有相同的deliveryTime
+    #     validated_groups = []
+    #     for group in create_groups:
+    #         is_valid, delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
             
-            if is_valid:
-                validated_groups.append(group)
-                logging.info(f"验证通过：group {group['groupId']}，deliveryTime: {delivery_time}")
-            else:
-                logging.error(f"验证失败：{error_msg}")
-                # 如果验证失败，按deliveryTime重新分组
-                sub_groups = {}
-                for order in updated_orders:
-                    if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
-                        dt = order.get('deliveryTime', '')
-                        if dt not in sub_groups:
-                            sub_groups[dt] = []
-                        sub_groups[dt].append(order['subOrderId'])
+    #         if is_valid:
+    #             validated_groups.append(group)
+    #             logging.info(f"验证通过：group {group['groupId']}，deliveryTime: {delivery_time}")
+    #         else:
+    #             logging.error(f"验证失败：{error_msg}")
+    #             # 如果验证失败，按deliveryTime重新分组
+    #             sub_groups = {}
+    #             for order in updated_orders:
+    #                 if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
+    #                     dt = order.get('deliveryTime', '')
+    #                     if dt not in sub_groups:
+    #                         sub_groups[dt] = []
+    #                     sub_groups[dt].append(order['subOrderId'])
                 
-                for dt, sub_order_ids in sub_groups.items():
-                    sub_group = {
-                        "groupId": f"{group['groupId']}_{dt}",
-                        "orders": [{"subOrderId": sid} for sid in sub_order_ids]
-                    }
-                    validated_groups.append(sub_group)
-                    logging.info(f"重新分组：{sub_group['groupId']}，deliveryTime: {dt}")
+    #             for dt, sub_order_ids in sub_groups.items():
+    #                 sub_group = {
+    #                     "groupId": f"{group['groupId']}_{dt}",
+    #                     "orders": [{"subOrderId": sid} for sid in sub_order_ids]
+    #                 }
+    #                 validated_groups.append(sub_group)
+    #                 logging.info(f"重新分组：{sub_group['groupId']}，deliveryTime: {dt}")
         
-        # 分批，每批最多20个group  
-        BATCH_SIZE = 20
-        total_groups = len(validated_groups)
+    #     # 分批，每批最多20个group  
+    #     BATCH_SIZE = 20
+    #     total_groups = len(validated_groups)
         
-        # 按deliveryTime对groups进行分组
-        delivery_time_groups = {}
-        for group in validated_groups:
-            # 获取该group中所有订单的deliveryTime
-            delivery_times = set()
-            for order in updated_orders:
-                if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
-                    delivery_times.add(order.get('deliveryTime', ''))
+    #     # 按deliveryTime对groups进行分组
+    #     delivery_time_groups = {}
+    #     for group in validated_groups:
+    #         # 获取该group中所有订单的deliveryTime
+    #         delivery_times = set()
+    #         for order in updated_orders:
+    #             if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
+    #                 delivery_times.add(order.get('deliveryTime', ''))
             
-            if len(delivery_times) == 1:
-                delivery_time = list(delivery_times)[0]
-                if delivery_time not in delivery_time_groups:
-                    delivery_time_groups[delivery_time] = []
-                delivery_time_groups[delivery_time].append(group)
-                logging.info(f"按deliveryTime分组：{delivery_time}，group: {group['groupId']}")
-            else:
-                logging.error(f"验证失败：group {group['groupId']} 中存在不同的deliveryTime: {delivery_times}")
+    #         if len(delivery_times) == 1:
+    #             delivery_time = list(delivery_times)[0]
+    #             if delivery_time not in delivery_time_groups:
+    #                 delivery_time_groups[delivery_time] = []
+    #             delivery_time_groups[delivery_time].append(group)
+    #             logging.info(f"按deliveryTime分组：{delivery_time}，group: {group['groupId']}")
+    #         else:
+    #             logging.error(f"验证失败：group {group['groupId']} 中存在不同的deliveryTime: {delivery_times}")
         
-        # 为每个不同的deliveryTime分别调用创建包裹单接口
-        for delivery_time, groups_with_same_time in delivery_time_groups.items():
-            logging.info(f"开始处理deliveryTime: {delivery_time}，共 {len(groups_with_same_time)} 个groups")
+    #     # 为每个不同的deliveryTime分别调用创建包裹单接口
+    #     for delivery_time, groups_with_same_time in delivery_time_groups.items():
+    #         logging.info(f"开始处理deliveryTime: {delivery_time}，共 {len(groups_with_same_time)} 个groups")
             
-            # 分批处理相同deliveryTime的groups
-            for i in range(0, len(groups_with_same_time), BATCH_SIZE):
-                batch = groups_with_same_time[i:i+BATCH_SIZE]
-                logging.info(f"处理批次 {i//BATCH_SIZE + 1}，包含 {len(batch)} 个groups，deliveryTime: {delivery_time}")
+    #         # 分批处理相同deliveryTime的groups
+    #         for i in range(0, len(groups_with_same_time), BATCH_SIZE):
+    #             batch = groups_with_same_time[i:i+BATCH_SIZE]
+    #             logging.info(f"处理批次 {i//BATCH_SIZE + 1}，包含 {len(batch)} 个groups，deliveryTime: {delivery_time}")
                 
-                # 最终验证：确保batch中每个group的orders都具有相同的deliveryTime
-                final_validated_batch = []
-                for group in batch:
-                    is_valid, group_delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+    #             # 最终验证：确保batch中每个group的orders都具有相同的deliveryTime
+    #             final_validated_batch = []
+    #             for group in batch:
+    #                 is_valid, group_delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
                     
-                    if is_valid and group_delivery_time == delivery_time:
-                        final_validated_batch.append(group)
-                        logging.info(f"最终验证通过：group {group['groupId']}，deliveryTime: {group_delivery_time}")
-                    else:
-                        logging.error(f"最终验证失败：{error_msg}")
-                        # 跳过这个group，不创建包裹单
-                        continue
+    #                 if is_valid and group_delivery_time == delivery_time:
+    #                     final_validated_batch.append(group)
+    #                     logging.info(f"最终验证通过：group {group['groupId']}，deliveryTime: {group_delivery_time}")
+    #                 else:
+    #                     logging.error(f"最终验证失败：{error_msg}")
+    #                     # 跳过这个group，不创建包裹单
+    #                     continue
                 
-                if not final_validated_batch:
-                    logging.warning(f"批次 {i//BATCH_SIZE + 1} 中没有有效的group，跳过创建包裹单")
-                    continue
+    #             if not final_validated_batch:
+    #                 logging.warning(f"批次 {i//BATCH_SIZE + 1} 中没有有效的group，跳过创建包裹单")
+    #                 continue
 
-                # 调试日志：显示将要传递的batch数据
-                logging.info(f"准备调用create_package接口，deliveryTime: {delivery_time}")
-                logging.info(f"batch包含 {len(final_validated_batch)} 个groups:")
-                for group in final_validated_batch:
-                    logging.info(f"  - groupId: {group['groupId']}, orders: {len(group['orders'])}")
+    #             # 调试日志：显示将要传递的batch数据
+    #             logging.info(f"准备调用create_package接口，deliveryTime: {delivery_time}")
+    #             logging.info(f"batch包含 {len(final_validated_batch)} 个groups:")
+    #             for group in final_validated_batch:
+    #                 logging.info(f"  - groupId: {group['groupId']}, orders: {len(group['orders'])}")
                 
-                # 最终验证：确保整个batch中所有订单的deliveryTime都相同
-                all_delivery_times = set()
-                for group in final_validated_batch:
-                    for order in updated_orders:
-                        if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
-                            all_delivery_times.add(order.get('deliveryTime', ''))
+    #             # 最终验证：确保整个batch中所有订单的deliveryTime都相同
+    #             all_delivery_times = set()
+    #             for group in final_validated_batch:
+    #                 for order in updated_orders:
+    #                     if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
+    #                         all_delivery_times.add(order.get('deliveryTime', ''))
                 
-                if len(all_delivery_times) == 1:
-                    logging.info(f"✅ 最终验证通过：整个batch的deliveryTime一致: {list(all_delivery_times)[0]}")
-                else:
-                    logging.error(f"❌ 最终验证失败：整个batch中存在不同的deliveryTime: {all_delivery_times}")
-                    continue
+    #             if len(all_delivery_times) == 1:
+    #                 logging.info(f"✅ 最终验证通过：整个batch的deliveryTime一致: {list(all_delivery_times)[0]}")
+    #             else:
+    #                 logging.error(f"❌ 最终验证失败：整个batch中存在不同的deliveryTime: {all_delivery_times}")
+    #                 continue
 
-                create_package_result = create_package(final_validated_batch) #创建包裹单 创建以后是数组·
-                # 修正 packageId 处理方式 
-                if create_package_result.get('success') and 'data' in create_package_result:    # 这里是一个数组 里面有多个对象  对单个对象逐个处理
+    #             create_package_result = create_package(final_validated_batch) #创建包裹单 创建以后是数组·
+    #             # 修正 packageId 处理方式 
+    #             if create_package_result.get('success') and 'data' in create_package_result:    # 这里是一个数组 里面有多个对象  对单个对象逐个处理
 
-                    logger.info(create_package_result['data'])
-                    for item in create_package_result['data']:
+    #                 logger.info(create_package_result['data'])
+    #                 for item in create_package_result['data']:
 
-                        package_ids = [] # 包裹单号
-                        sub_order_ids = [] # 未取消的子订单号合集
-                        cancel_package_ids = [] # 取消的子订单号合集
+    #                     package_ids = [] # 包裹单号
+    #                     sub_order_ids = [] # 未取消的子订单号合集
+    #                     cancel_package_ids = [] # 取消的子订单号合集
 
-                        code = item.get('code')
-                        if code == "1001" and 'packageId' in item:           #创建包裹单成功
-                            package_ids.append(item.get('packageId'))
-                        elif code == "9981" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单+++++++++++++++++++++++++++++++++++++++++++++++
-                            # 优化：提取未取消的子订单并重新创建包裹单
-                            message = item.get('message', '')
-                            # 提取所有被取消的子订单号
-                            cancel_sub_order_ids = set(re.findall(r'(\d+)已取消', message))
-                            logger.info(f"取消的子订单号合集: {cancel_sub_order_ids}")
+    #                     code = item.get('code')
+    #                     if code == "1001" and 'packageId' in item:           #创建包裹单成功
+    #                         package_ids.append(item.get('packageId'))
+    #                     elif code == "9981" and 'groupId' in item:        #用户取消订单  9981 自动作废包裹单+++++++++++++++++++++++++++++++++++++++++++++++
+    #                         # 优化：提取未取消的子订单并重新创建包裹单
+    #                         message = item.get('message', '')
+    #                         # 提取所有被取消的子订单号
+    #                         cancel_sub_order_ids = set(re.findall(r'(\d+)已取消', message))
+    #                         logger.info(f"取消的子订单号合集: {cancel_sub_order_ids}")
 
-                            # 找到当前group下未被取消的子订单号
-                            sub_order_ids = [
-                                order['subOrderId']
-                                for group in batch
-                                if group.get('groupId') == item.get('groupId')
-                                for order in group['orders']
-                                if order['subOrderId'] not in cancel_sub_order_ids
-                            ]
+    #                         # 找到当前group下未被取消的子订单号
+    #                         sub_order_ids = [
+    #                             order['subOrderId']
+    #                             for group in batch
+    #                             if group.get('groupId') == item.get('groupId')
+    #                             for order in group['orders']
+    #                             if order['subOrderId'] not in cancel_sub_order_ids
+    #                         ]
                  
-                            if sub_order_ids:
-                                now_str = now.strftime('%y%m%d%H%M')
-                                # 这里groupId可以用原groupId加后缀，避免重复
-                                group_id = f"{item.get('groupId')}"
-                                new_group = {
-                                    "groupId": group_id,
-                                    "orders": [{"subOrderId": sid} for sid in sub_order_ids]
-                                }
-                                # 重新创建包裹单
-                                new_create_package_result = create_package([new_group])
+    #                         if sub_order_ids:
+    #                             now_str = now.strftime('%y%m%d%H%M')
+    #                             # 这里groupId可以用原groupId加后缀，避免重复
+    #                             group_id = f"{item.get('groupId')}"
+    #                             new_group = {
+    #                                 "groupId": group_id,
+    #                                 "orders": [{"subOrderId": sid} for sid in sub_order_ids]
+    #                             }
+    #                             # 重新创建包裹单
+    #                             new_create_package_result = create_package([new_group])
                
-                                if new_create_package_result.get('success') and 'data' in new_create_package_result:
-                                    # 兼容返回为数组或单对象
-                                    data = new_create_package_result['data']
-                                    if isinstance(data, list) and data:
-                                        package_id = data[0].get('packageId')
-                                    elif isinstance(data, dict):
-                                        package_id = data.get('packageId')
-                                    else:
-                                        package_id = None
-                                    if package_id:
-                                        package_ids.append(package_id)
-                                    else:
-                                        logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
+    #                             if new_create_package_result.get('success') and 'data' in new_create_package_result:
+    #                                 # 兼容返回为数组或单对象
+    #                                 data = new_create_package_result['data']
+    #                                 if isinstance(data, list) and data:
+    #                                     package_id = data[0].get('packageId')
+    #                                 elif isinstance(data, dict):
+    #                                     package_id = data.get('packageId')
+    #                                 else:
+    #                                     package_id = None
+    #                                 if package_id:
+    #                                     package_ids.append(package_id)
+    #                                 else:
+    #                                     logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
                                 
-                                else:
-                                    logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
+    #                             else:
+    #                                 logger.info(f"未能成功获取包裹单数据，返回内容：{new_create_package_result}")
 
-                        elif code == "9982" and 'groupId' in item: #包裹已经创建
+    #                     elif code == "9982" and 'groupId' in item: #包裹已经创建
                            
-                            package_ids = extract_package_numbers(item.get('message', ''))
-                        else:                                             # 其他情况 包裹创建失败
-                            logger.info(f"********************包裹创建失败 返回内容：{item.get('message')}")
-                            continue
-                        # 优先按packageId查询，其次按subOrderId查询
-                        if package_ids:
-                            update_package_data(package_ids)
+    #                         package_ids = extract_package_numbers(item.get('message', ''))
+    #                     else:                                             # 其他情况 包裹创建失败
+    #                         logger.info(f"********************包裹创建失败 返回内容：{item.get('message')}")
+    #                         continue
+    #                     # 优先按packageId查询，其次按subOrderId查询
+    #                     if package_ids:
+    #                         update_package_data(package_ids)
                             
 
-                else: 
-                    logger.info("未能成功获取 packageId，返回内容：")
-        else:
-            # logger.info("orders为空，需要更新本地的包裹单数据")
-            pass    
+    #             else: 
+    #                 logger.info("未能成功获取 packageId，返回内容：")
+    #     else:
+    #         # logger.info("orders为空，需要更新本地的包裹单数据")
+    #         pass  
+    #   
 
-def main():
+def run_scheduler_for_account(account_key: str, last_time_file: str):
     """
-    主函数 - 启动定时任务调度器
+    为指定账号启动独立的定时任务调度器
     
     核心规则：
     - 每日 18:00:00 启动，首次执行批量建包
@@ -416,26 +423,24 @@ def main():
     - 22:59:59 最后一次执行
     - 22:59:59 后暂停所有任务，等待次日 18:00:00 重启
     
-    :param test_mode: 测试模式，为 True 时跳过实际的订单获取和包裹创建，仅验证时间逻辑
+    :param account_key: 账号标识
+    :param last_time_file: 上次拉取时间记录文件路径
     """
-    setup_logging()
-
-    logging.info("定时任务服务启动...")
+    logging.info(f"[{account_key}] 定时任务调度器启动...")
     
-    # 初始化调度器
-    schedule.clear()  # 清除所有已有的任务
+    # 每个账号独立的 schedule 实例
+    import schedule as sched_module
+    sched = sched_module.Scheduler()
     
     try:
-        # 设置每日 18:00:00 首次执行
-        schedule.every().day.at(startTimeStr).do(job)
-        # 设置每 5 分钟执行一次
-        schedule.every(5).minutes.do(job)
-        # 设置每日 22:59:59 最后一次执行
-        schedule.every().day.at(endTimeStr).do(job)
+        # 使用 lambda 绑定参数
+        sched.every().day.at(startTimeStr).do(lambda: job(account_key=account_key, last_time_file=last_time_file))
+        sched.every(5).minutes.do(lambda: job(account_key=account_key, last_time_file=last_time_file))
+        sched.every().day.at(endTimeStr).do(lambda: job(account_key=account_key, last_time_file=last_time_file))
        
-        logging.info(f"定时任务调度规则已设置：{startTimeStr} 首次执行，每 5 分钟执行一次，({endTimeStr}) 最后执行")
+        logging.info(f"[{account_key}] 定时任务调度规则已设置：{startTimeStr} 首次执行，每 5 分钟执行一次，({endTimeStr}) 最后执行")
     except Exception as e:
-        logging.error(f"启动定时任务失败: {e}")
+        logging.error(f"[{account_key}] 启动定时任务失败: {e}")
         return
     
     # 主循环
@@ -444,29 +449,61 @@ def main():
             now = get_current_time()
             current_time_str = now.strftime('%H:%M:%S')
             
-            # 检查是否需要暂停（22:59:59 后）
             if current_time_str > endTimeStr:
-                logging.info(f"当前时间 {current_time_str} 已超过 {endTimeStr}，暂停所有定时任务，等待次日 {startTimeStr} 重启")
-                
-                # 暂停循环，每秒检查一次是否到达 18:00:00
+                logging.info(f"[{account_key}] 当前时间 {current_time_str} 已超过 {endTimeStr}，暂停，等待次日 {startTimeStr} 重启")
                 while True:
                     now = get_current_time()
                     current_time_str = now.strftime('%H:%M:%S')
-                    
                     if current_time_str == startTimeStr:
-                        logging.info("次日 {startTimeStr} 到达，重新启动定时任务")
+                        logging.info(f"[{account_key}] 次日 {startTimeStr} 到达，重新启动定时任务")
                         break
-                    
                     time.sleep(1)
             else:
-                # 执行待处理的任务
-                schedule.run_pending()
+                sched.run_pending()
                 time.sleep(1)
                 
         except Exception as e:
-            logging.error(f"定时任务执行失败: {e}")
-            time.sleep(5)  # 出错时等待更长时间
+            logging.error(f"[{account_key}] 定时任务执行失败: {e}")
+            time.sleep(5)
+
+def main():
+    """
+    主函数 - 启动多账号定时任务调度器
+    每个账号在独立线程中运行，互不干扰
+    """
+    setup_logging()
+    
+    logging.info("========================================")
+    logging.info("多账号定时任务调度服务启动...")
+    
+    # 定义各账号配置
+    accounts = [
+        {"key": "default", "last_time_file": "last_fetch_time.txt", "label": "主账号"},
+        {"key": "account2", "last_time_file": "last_fetch_time_account2.txt", "label": "账号2"},
+    ]
+    
+    threads = []
+    for acc in accounts:
+        t = threading.Thread(
+            target=run_scheduler_for_account,
+            args=(acc["key"], acc["last_time_file"]),
+            name=f"scheduler-{acc['key']}",
+            daemon=True
+        )
+        t.start()
+        threads.append(t)
+        logging.info(f"[{acc['label']}] 调度线程已启动")
+    
+    logging.info(f"所有 {len(threads)} 个账号调度线程已启动")
+    logging.info("========================================")
+    
+    # 主线程保持运行
+    try:
+        while True:
+            time.sleep(60)
+    except KeyboardInterrupt:
+        logging.info("收到退出信号，调度服务停止")
 
 if __name__ == "__main__":
-    
+    import threading
     main()

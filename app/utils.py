@@ -57,9 +57,9 @@ def setup_logging():
     error_handler.setFormatter(formatter)
     root_logger.addHandler(error_handler)
 
-def get_last_fetch_time():
-    if os.path.exists(LAST_TIME_FILE):
-        with open(LAST_TIME_FILE, "r", encoding="utf-8") as f:
+def get_last_fetch_time(last_time_file: str = "last_fetch_time.txt"):
+    if os.path.exists(last_time_file):
+        with open(last_time_file, "r", encoding="utf-8") as f:
             t = f.read().strip()
             try:
                 # 解析时间并设置为中国时区
@@ -70,7 +70,7 @@ def get_last_fetch_time():
     # 默认前5分钟
     return get_current_time() - timedelta(minutes=5)
 
-def set_last_fetch_time(dt):
+def set_last_fetch_time(dt, last_time_file: str = "last_fetch_time.txt"):
     # 如果传入的是带时区的datetime，转换为中国时区
     if dt.tzinfo is not None:
         dt = dt.astimezone(TIMEZONE)
@@ -78,5 +78,5 @@ def set_last_fetch_time(dt):
         # 如果是naive datetime，假设它是中国时区
         dt = TIMEZONE.localize(dt)
 
-    with open(LAST_TIME_FILE, "w", encoding="utf-8") as f:
+    with open(last_time_file, "w", encoding="utf-8") as f:
         f.write(dt.strftime("%Y-%m-%d %H:%M:%S"))

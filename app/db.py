@@ -14,17 +14,21 @@ logger = logging.getLogger(__name__)
 
 # # 创建数据库连接池
 DB_CONFIG = {
-    "host":DB_HOST,
+    "host": DB_HOST,
     "port": DB_PORT,
     "user": DB_USER,
     "password": DB_PASSWORD,
     "database": DB_NAME,
-    "connect_timeout": 5,  # 连接超时时间
+    "connect_timeout": 10,  # 增加连接超时时间
     "autocommit": True,
     "raise_on_warnings": False,  # 不因警告抛出异常
-    "ssl_disabled": True,  # 禁用 SSL 连接
     "use_unicode": True,
     "charset": "utf8mb4",
+    "allow_local_infile": True,  # 允许本地文件加载
+    # 尝试不同的认证方式
+    "ssl_disabled": False,  # 启用SSL
+    "ssl_verify_cert": False,  # 不验证证书
+    "ssl_verify_identity": False,  # 不验证身份
 }
 
 pool = None
@@ -60,13 +64,19 @@ def get_db_connection() -> Optional[mysql.connector.connection.MySQLConnection]:
             logger.info("数据库连接池创建成功")
         except mysql.connector.Error as e:
             logger.error(f"MySQL错误: {e}")
-            logger.error(f"错误代码: {e.errno}")
-            logger.error(f"SQL状态: {e.sqlstate}")
+            # 安全地访问错误属性
+            if hasattr(e, 'errno'):
+                logger.error(f"错误代码: {e.errno}")
+            if hasattr(e, 'sqlstate'):
+                logger.error(f"SQL状态: {e.sqlstate}")
+            if hasattr(e, 'msg'):
+                logger.error(f"错误消息: {e.msg}")
             logger.warning("应用将在无数据库模式下运行")
             return None
         except Exception as e:
             logger.error(f"创建数据库连接池失败: {e}")
             logger.error(f"错误类型: {type(e).__name__}")
+            logger.error(f"详细信息: {str(e)}")
             logger.warning("应用将在无数据库模式下运行")
             return None
     

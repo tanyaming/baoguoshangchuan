@@ -74,7 +74,7 @@ fi
 
 # 函数：启动 Web 服务
 start_web() {
-    echo -e "${GREEN}启动 Web 服务 (Gunicorn)...${NC}"
+    log_message "INFO" "启动 Web 服务 (Gunicorn)..."
 
     # 确保日志目录存在且有正确权限
     mkdir -p logs
@@ -84,11 +84,11 @@ start_web() {
     # 设置 PYTHONPATH 确保模块能正确导入
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     export PYTHONPATH="$SCRIPT_DIR:$PYTHONPATH"
-    echo "当前工作目录: $(pwd)"
-    echo "PYTHONPATH: $PYTHONPATH"
+    log_message "INFO" "当前工作目录: $(pwd)"
+    log_message "INFO" "PYTHONPATH: $PYTHONPATH"
 
     # 测试模块导入
-    echo "测试模块导入..."
+    log_message "INFO" "测试模块导入..."
     python3 -c "
 import sys
 sys.path.insert(0, '$SCRIPT_DIR')
@@ -99,38 +99,37 @@ except ImportError as e:
     print(f'✗ 模块导入失败: {e}')
     sys.exit(1)
 " || {
-        echo -e "${RED}模块导入测试失败，请检查项目结构${NC}"
+        log_message "ERROR" "模块导入测试失败，请检查项目结构"
         return 1
     }
 
     # 启动 Gunicorn
     gunicorn --config gunicorn.conf.py --pythonpath "$SCRIPT_DIR" app.wsgi:application &
     WEB_PID=$!
-    echo "Web 服务 PID: $WEB_PID"
+    log_message "INFO" "Web 服务 PID: $WEB_PID"
 }
 
 # 函数：启动定时任务服务
 start_scheduler() {
-    echo -e "${GREEN}启动定时任务服务...${NC}"
-    echo "当前工作目录: $(pwd)"
-    echo "检查 scheduler.py 文件:"
-    ls -la app/scheduler.py
-    echo "设置 PYTHONPATH: $PYTHONPATH"
+    log_message "INFO" "启动定时任务服务..."
+    log_message "INFO" "当前工作目录: $(pwd)"
+    log_message "INFO" "检查 scheduler.py 文件: $(ls -la app/scheduler.py 2>&1)"
+    log_message "INFO" "设置 PYTHONPATH: $PYTHONPATH"
     cd /app && python3 app/scheduler.py &
     SCHEDULER_PID=$!
-    echo "定时任务服务 PID: $SCHEDULER_PID"
+    log_message "INFO" "定时任务服务 PID: $SCHEDULER_PID"
 }
 
 # 函数：停止服务
 stop_services() {
-    echo -e "${YELLOW}正在停止服务...${NC}"
+    log_message "WARNING" "正在停止服务..."
     if [ ! -z "$WEB_PID" ]; then
         kill $WEB_PID 2>/dev/null || true
-        echo "Web 服务已停止"
+        log_message "INFO" "Web 服务已停止"
     fi
     if [ ! -z "$SCHEDULER_PID" ]; then
         kill $SCHEDULER_PID 2>/dev/null || true
-        echo "定时任务服务已停止"
+        log_message "INFO" "定时任务服务已停止"
     fi
     exit 0
 }
@@ -139,34 +138,34 @@ stop_services() {
 trap stop_services SIGINT SIGTERM
 
 # 解析命令行参数
-echo -e "${YELLOW}启动参数: ${1:-all}${NC}"
+log_message "INFO" "启动参数: ${1:-all}"
 case "${1:-all}" in
     "web")
-        echo -e "${GREEN}=== 仅启动 Web 服务模式 ===${NC}"
+        log_message "INFO" "=== 仅启动 Web 服务模式 ==="
         start_web
-        echo -e "${GREEN}Web 服务已启动，访问: http://localhost:59999${NC}"
-        echo -e "${YELLOW}注意: 定时任务服务未启动${NC}"
+        log_message "INFO" "Web 服务已启动，访问: http://localhost:59999"
+        log_message "WARNING" "注意: 定时任务服务未启动"
         wait $WEB_PID
         ;;
     "scheduler")
-        echo -e "${GREEN}=== 仅启动定时任务服务模式 ===${NC}"
+        log_message "INFO" "=== 仅启动定时任务服务模式 ==="
         start_scheduler
-        echo -e "${GREEN}定时任务服务已启动${NC}"
-        echo -e "${YELLOW}注意: Web 服务未启动${NC}"
+        log_message "INFO" "定时任务服务已启动"
+        log_message "WARNING" "注意: Web 服务未启动"
         wait $SCHEDULER_PID
         ;;
     "all"|"")
-        echo -e "${GREEN}=== 启动所有服务模式 ===${NC}"
+        log_message "INFO" "=== 启动所有服务模式 ==="
         start_web
         start_scheduler
-        echo -e "${GREEN}所有服务已启动${NC}"
-        echo -e "${GREEN}Web 服务: http://localhost:59999${NC}"
-        echo -e "${GREEN}按 Ctrl+C 停止所有服务${NC}"
+        log_message "INFO" "所有服务已启动"
+        log_message "INFO" "Web 服务: http://localhost:59999"
+        log_message "INFO" "按 Ctrl+C 停止所有服务"
         wait
         ;;
     "dev")
-        echo -e "${GREEN}=== 开发模式 ===${NC}"
-        echo -e "${GREEN}启动开发模式...${NC}"
+        log_message "INFO" "=== 开发模式 ==="
+        log_message "INFO" "启动开发模式..."
         cd app
         python3 main.py
         ;;

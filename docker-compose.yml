@@ -21,7 +21,7 @@ services:
       retries: 3
       start_period: 40s
     logging:
-      driver: "json-file"
+      driver: "local"
       options:
         max-size: "10m"
         max-file: "3"
@@ -41,7 +41,7 @@ services:
     depends_on:
       - web
     logging:
-      driver: "json-file"
+      driver: "local"
       options:
         max-size: "10m"
         max-file: "3"
