@@ -30,6 +30,5 @@ API_BASE_URL="https://home-openapi.xsyxsc.com/home-openapi"
 APPID="1000010"
 SECRET_KEY="EjkrOzkMKGFm4FXK" 
 
-
 APPID1="1000013"
 SECRET_KEY1="QCo4BCFBGmu4ZJ19" 
