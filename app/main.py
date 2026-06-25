@@ -599,23 +599,32 @@ def job(account_key: str = "default"):
     orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'), account_key=account_key)
     logging.info(f"[{account_key}] 本次拉取订单数: {len(orders)}")
 
-    # 保存订单并获取更新后的数据
-    updated_orders = save_orders(orders)
-    logging.info(f"[{account_key}] 已保存 {len(updated_orders)} 条订单。")
-    logging.info(f"[{account_key}] 本次同步任务完成，总计保存订单数: {len(updated_orders)}")
+    # ========== 新逻辑：同步订单到简道云表单 ==========
+    if orders:
+        cleaned_orders = [clean_order(order) for order in orders]
+        try:
+            from .jiandaoyun import sync_orders_to_form
+        except ImportError:
+            from jiandaoyun import sync_orders_to_form
+        
+        sync_result = sync_orders_to_form(cleaned_orders)
+        logging.info(f"[{account_key}] 简道云同步结果: 新增 {sync_result.get('created', 0)}, "
+                     f"更新 {sync_result.get('updated', 0)}, "
+                     f"跳过 {sync_result.get('skipped', 0)}, "
+                     f"失败 {sync_result.get('failed', 0)}")
     
     set_last_fetch_time(end_time) # 更新拉取时间
 
-        
-    # 合单分组创建 - 使用更新后的订单数据
-    if updated_orders:
-        create_groups = create_hedan_group(updated_orders, now)
+    # 合单分组创建 - 使用原始订单数据
+    if orders:
+        cleaned_orders = [clean_order(order) for order in orders]
+        create_groups = create_hedan_group(cleaned_orders, now)
         logger.info("开始 创建合单分组")
         
         # 验证每个group中的orders都具有相同的deliveryTime
         validated_groups = []
         for group in create_groups:
-            is_valid, delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+            is_valid, delivery_time, error_msg = validate_group_delivery_time(group, cleaned_orders)
             
             if is_valid:
                 validated_groups.append(group)
@@ -624,7 +633,7 @@ def job(account_key: str = "default"):
                 logging.error(f"验证失败：{error_msg}")
                 # 如果验证失败，按deliveryTime重新分组
                 sub_groups = {}
-                for order in updated_orders:
+                for order in cleaned_orders:
                     if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
                         dt = order.get('deliveryTime', '')
                         if dt not in sub_groups:
@@ -648,7 +657,7 @@ def job(account_key: str = "default"):
         for group in validated_groups:
             # 获取该group中所有订单的deliveryTime
             delivery_times = set()
-            for order in updated_orders:
+            for order in cleaned_orders:
                 if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
                     delivery_times.add(order.get('deliveryTime', ''))
             
@@ -673,7 +682,7 @@ def job(account_key: str = "default"):
                 # 最终验证：确保batch中每个group的orders都具有相同的deliveryTime
                 final_validated_batch = []
                 for group in batch:
-                    is_valid, group_delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+                    is_valid, group_delivery_time, error_msg = validate_group_delivery_time(group, cleaned_orders)
                     
                     if is_valid and group_delivery_time == delivery_time:
                         final_validated_batch.append(group)
@@ -696,7 +705,7 @@ def job(account_key: str = "default"):
                 # 最终验证：确保整个batch中所有订单的deliveryTime都相同
                 all_delivery_times = set()
                 for group in final_validated_batch:
-                    for order in updated_orders:
+                    for order in cleaned_orders:
                         if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
                             all_delivery_times.add(order.get('deliveryTime', ''))
                 
@@ -807,12 +816,10 @@ def clean_text(text):
 def clean_order(order):
     return {k: clean_text(v) if isinstance(v, str) else v for k, v in order.items()}
 
-def save_orders(orders):
-    cleaned_orders = [clean_order(order) for order in orders]
-    return save_orders_to_db(cleaned_orders)  # 返回更新后的数据
-
 def job_with_last_time(account_key: str):
-    """带独立时间文件的任务包装"""
+    """带独立时间文件的任务包装
+    新业务逻辑：订单数据同步到简道云表单，不再存入本地数据库
+    """
     try:
         from .utils import get_last_fetch_time as _get_last, set_last_fetch_time as _set_last
     except ImportError:
@@ -830,27 +837,40 @@ def job_with_last_time(account_key: str):
     logging.info(f"[{account_key}] 拉取时间段: {begin_time.strftime('%Y-%m-%d %H:%M:%S')} ~ {end_time.strftime('%Y-%m-%d %H:%M:%S')}")
     orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'), account_key=account_key)
     logging.info(f"[{account_key}] 本次拉取订单数: {len(orders)}")
-    updated_orders = save_orders(orders)
-    logging.info(f"[{account_key}] 已保存 {len(updated_orders)} 条订单。")
-    logging.info(f"[{account_key}] 本次同步任务完成，总计保存订单数: {len(updated_orders)}")
+    
+    # ========== 新逻辑：同步订单到简道云表单 ==========
+    if orders:
+        cleaned_orders = [clean_order(order) for order in orders]
+        try:
+            from .jiandaoyun import sync_orders_to_form
+        except ImportError:
+            from jiandaoyun import sync_orders_to_form
+        
+        sync_result = sync_orders_to_form(cleaned_orders)
+        logging.info(f"[{account_key}] 简道云同步结果: 新增 {sync_result.get('created', 0)}, "
+                     f"更新 {sync_result.get('updated', 0)}, "
+                     f"跳过 {sync_result.get('skipped', 0)}, "
+                     f"失败 {sync_result.get('failed', 0)}")
+    
     _set_last(end_time, last_file)
 
-    # 合单分组创建 - 使用更新后的订单数据
-    if updated_orders:
-        create_groups = create_hedan_group(updated_orders, now)
+    # 合单分组创建 - 使用原始订单数据
+    if orders:
+        cleaned_orders = [clean_order(order) for order in orders]
+        create_groups = create_hedan_group(cleaned_orders, now)
         logging.info(f"[{account_key}] 开始创建合单分组，共 {len(create_groups)} 个组")
 
         # 验证每个group中的orders都具有相同的deliveryTime
         validated_groups = []
         for group in create_groups:
-            is_valid, delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+            is_valid, delivery_time, error_msg = validate_group_delivery_time(group, cleaned_orders)
             if is_valid:
                 validated_groups.append(group)
                 logging.info(f"[{account_key}] 验证通过：group {group['groupId']}，deliveryTime: {delivery_time}")
             else:
                 logging.error(f"[{account_key}] 验证失败：{error_msg}")
                 sub_groups = {}
-                for order in updated_orders:
+                for order in cleaned_orders:
                     if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
                         dt = order.get('deliveryTime', '')
                         if dt not in sub_groups:
@@ -866,7 +886,7 @@ def job_with_last_time(account_key: str):
         delivery_time_groups = {}
         for group in validated_groups:
             delivery_times = set()
-            for order in updated_orders:
+            for order in cleaned_orders:
                 if order['subOrderId'] in [o['subOrderId'] for o in group['orders']]:
                     delivery_times.add(order.get('deliveryTime', ''))
             if len(delivery_times) == 1:
@@ -883,7 +903,7 @@ def job_with_last_time(account_key: str):
                 batch = groups_with_same_time[i:i+BATCH_SIZE]
                 final_validated_batch = []
                 for group in batch:
-                    is_valid, group_delivery_time, error_msg = validate_group_delivery_time(group, updated_orders)
+                    is_valid, group_delivery_time, error_msg = validate_group_delivery_time(group, cleaned_orders)
                     if is_valid and group_delivery_time == delivery_time:
                         final_validated_batch.append(group)
                     else:

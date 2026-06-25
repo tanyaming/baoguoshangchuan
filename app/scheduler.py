@@ -15,7 +15,7 @@ import json
 import logging
 try:
     from .api_client import fetch_orders, create_package, ship_package, query_package
-    from .storage import save_orders_to_db, save_packages_to_db
+    from .storage import save_packages_to_db
     from .utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 except ImportError:
     # 当直接运行时使用绝对导入
@@ -23,7 +23,7 @@ except ImportError:
     import os
     sys.path.append(os.path.dirname(os.path.abspath(__file__)))
     from api_client import fetch_orders, create_package, ship_package, query_package
-    from storage import save_orders_to_db, save_packages_to_db
+    from storage import save_packages_to_db
     from utils import setup_logging, get_last_fetch_time, set_last_fetch_time, get_current_time
 
 # 获取日志记录器
@@ -178,10 +178,6 @@ def clean_text(text):
 def clean_order(order):
     return {k: clean_text(v) if isinstance(v, str) else v for k, v in order.items()}
 
-def save_orders(orders):
-    cleaned_orders = [clean_order(order) for order in orders]
-    return save_orders_to_db(cleaned_orders) 
-
 # 业务逻辑函数
 def job(account_key: str = "default", last_time_file: str = "last_fetch_time.txt"):
     """
@@ -191,6 +187,11 @@ def job(account_key: str = "default", last_time_file: str = "last_fetch_time.txt
     - 后续每 5 分钟执行一次，拉取上次执行结束时间至当前时间的订单
     - 22:59:59 前最后一次执行，确保不超过暂停时间
     - 仅在 18:00:00 至 22:59:59 时间范围内执行
+    
+    新业务逻辑：
+    - 订单数据不再存入本地 MySQL，直接同步到简道云表单
+    - 新数据新增，已有数据更新
+    - 原有的合单创建包裹单逻辑保留不变
     
     :param account_key: 账号标识，用于区分不同供应商
     :param last_time_file: 上次拉取时间记录文件路径
@@ -230,10 +231,20 @@ def job(account_key: str = "default", last_time_file: str = "last_fetch_time.txt
     orders = fetch_orders(begin_time.strftime('%Y-%m-%d %H:%M:%S'), end_time.strftime('%Y-%m-%d %H:%M:%S'), account_key=account_key)
     logging.info(f"[{account_key}] 本次拉取订单数: {len(orders)}")
 
-    # 保存订单并获取更新后的数据
-    updated_orders = save_orders(orders)
-    logging.info(f"[{account_key}] 已保存 {len(updated_orders)} 条订单。")
-    logging.info(f"[{account_key}] 本次同步任务完成，总计保存订单数: {len(updated_orders)}")
+    # ========== 新逻辑：同步订单到简道云表单 ==========
+    if orders:
+        cleaned_orders = [clean_order(order) for order in orders]
+        try:
+            from .jiandaoyun import sync_orders_to_form
+        except ImportError:
+            from jiandaoyun import sync_orders_to_form
+        
+        sync_result = sync_orders_to_form(cleaned_orders)
+        logging.info(f"[{account_key}] 简道云同步结果: 新增 {sync_result.get('created', 0)}, "
+                     f"更新 {sync_result.get('updated', 0)}, "
+                     f"跳过 {sync_result.get('skipped', 0)}, "
+                     f"失败 {sync_result.get('failed', 0)}")
+    
     _set_last(end_time, last_time_file)    #更新拉取时间
 
     # 合单分组创建包裹单
