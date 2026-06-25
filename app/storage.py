@@ -19,7 +19,7 @@ def _get_vendor_info(account_key: str):
     """根据账号标识获取供应商编号和名称（对应订单数据中的 vendorCode）"""
     vendor_map = {
         "default": ("430181200080", "浏阳市集里山姆菁英商贸行（个体工商户）"),
-        "account2": ("430521200048", "邵东市大禾塘陆仟荟品商贸行（个体工商户）"),
+        # "account2": ("430521200048", "邵东市大禾塘陆仟荟品商贸行（个体工商户）"),
     }
     if account_key in vendor_map:
         return vendor_map[account_key]

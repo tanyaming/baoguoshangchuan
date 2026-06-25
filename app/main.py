@@ -917,7 +917,7 @@ def main():
     
     accounts = [
         {"key": "default", "label": "主账号"},
-        {"key": "account2", "label": "账号2"},
+        # {"key": "account2", "label": "账号2"},
     ]
     
     try:

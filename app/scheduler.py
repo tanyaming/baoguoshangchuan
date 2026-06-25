@@ -29,7 +29,7 @@ except ImportError:
 # 获取日志记录器
 logger = logging.getLogger(__name__)
 
-startTimeStr = "18:00:00"
+startTimeStr = "15:00:00"
 endTimeStr = "23:15:00"
 
 def extract_package_numbers(input_string):
@@ -541,7 +541,7 @@ def main():
     # 定义各账号配置
     accounts = [
         {"key": "default", "last_time_file": "last_fetch_time.txt", "label": "主账号"},
-        {"key": "account2", "last_time_file": "last_fetch_time_account2.txt", "label": "账号2"},
+        # {"key": "account2", "last_time_file": "last_fetch_time_account2.txt", "label": "账号2"},
     ]
     
     threads = []

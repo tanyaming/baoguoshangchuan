@@ -28,7 +28,7 @@ PAGE_SIZE = 10
 # ========== 多账号配置 ==========
 ACCOUNTS = {
     "default": {"appid": APPID, "secret_key": SECRET_KEY, "label": "主账号"},
-    "account2": {"appid": APPID1, "secret_key": SECRET_KEY1, "label": "账号2"},
+    # "account2": {"appid": APPID1, "secret_key": SECRET_KEY1, "label": "账号2"},
 }
 
 def gen_sha256(data: str) -> str:
@@ -81,7 +81,7 @@ def fetch_orders(begin_time: str, end_time: str, account_key: str = "default") -
         }
         if scroll_id:
             payload["scrollId"] = scroll_id
-        data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+        data_str = json.dumps(payload, ensure_ascii=True, separators=(',', ':'))
         sha256 = gen_sha256(data_str)
         sign = gen_sign(sha256, secret_key)
         headers = {
@@ -125,7 +125,7 @@ def create_package(groups: List[Dict[str, Any]], account_key: str = "default") -
     secret_key = config['SECRET_KEY']
     API_URL = f"{API_BASE_URL}/vendor/package/create"
     payload = {"groups": groups}
-    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    data_str = json.dumps(payload, ensure_ascii=True, separators=(',', ':'))
     sha256 = gen_sha256(data_str)
     sign = gen_sign(sha256, secret_key)
     headers = {
@@ -162,7 +162,7 @@ def ship_package(package_ids: List[str], account_key: str = "default") -> Dict[s
     secret_key = config['SECRET_KEY']
     API_URL = f"{API_BASE_URL}/vendor/package/shipping"
     payload = {"packageIds": package_ids}
-    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    data_str = json.dumps(payload, ensure_ascii=True, separators=(',', ':'))
     sha256 = gen_sha256(data_str)
     sign = gen_sign(sha256, secret_key)
     headers = {
@@ -202,7 +202,7 @@ def query_package(package_ids: Optional[List[str]] = None, sub_order_ids: Option
         payload["packageIds"] = package_ids
     if sub_order_ids:
         payload["subOrderIds"] = sub_order_ids
-    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    data_str = json.dumps(payload, ensure_ascii=True, separators=(',', ':'))
     sha256 = gen_sha256(data_str)
     sign = gen_sign(sha256, secret_key)
     headers = {
@@ -238,7 +238,7 @@ def print_waybill(package_ids: List[str], account_key: str = "default") -> Dict[
     secret_key = config['SECRET_KEY']
     API_URL = f"{API_BASE_URL}/vendor/package/printWaybill"
     payload = {"packageIds": package_ids}
-    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    data_str = json.dumps(payload, ensure_ascii=True, separators=(',', ':'))
     sha256 = gen_sha256(data_str)
     sign = gen_sign(sha256, secret_key)
     headers = {
@@ -289,7 +289,7 @@ def cancel_package(package_ids: List[str], account_key: str = "default") -> Dict
         "packageIds": package_ids
     }
     
-    data_str = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    data_str = json.dumps(payload, ensure_ascii=True, separators=(',', ':'))
     sha256 = gen_sha256(data_str)
     sign = gen_sign(sha256, secret_key)
     
